@@ -25,7 +25,7 @@ services:
       - DB_PORT=5432
       - DB_NAME=thriftzone_db
       - DB_USER=thrift_user
-      - DB_PASS=Rahasia123!
+      - DB_PASS=${DB_PASS}
 
   db:
     image: postgres:15-alpine
