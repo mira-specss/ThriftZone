@@ -1,0 +1,21 @@
+# Lingkungan & rahasia
+.env
+.env.*
+*.bak
+*.zip
+*.sql.gz
+
+# File sementara / sistem / IDE
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
+
+# Hasil pengujian / vendor (jika nanti ditambahkan)
+/vendor/
+.phpunit.result.cache
+
+# Isi unggahan pengguna (pertahankan folder uploads/ via .gitkeep)
+/uploads/*
+!/uploads/.gitkeep
