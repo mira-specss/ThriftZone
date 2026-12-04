@@ -1,0 +1,72 @@
+name: CI - Lint, Unit Test & Docker Build
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    name: PHP Lint & PostgreSQL Integration Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: thriftzone_db
+          POSTGRES_USER: thrift_user
+          POSTGRES_PASSWORD: test_pass
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo, pdo_pgsql, pgsql
+          coverage: none
+
+      - name: Install PostgreSQL Client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Check PHP Syntax (Lint)
+        run: find . -name "*.php" -print0 | xargs -0 -n1 php -l
+
+      - name: Load Database Schema & Seed Data
+        env:
+          PGPASSWORD: test_pass
+        run: psql -h 127.0.0.1 -p 5432 -U thrift_user -d thriftzone_db -f db-init/database.sql
+
+      - name: Run Unit & Integration Tests
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_NAME: thriftzone_db
+          DB_USER: thrift_user
+          DB_PASS: test_pass
+        run: php tests/test_runner.php
+
+  docker-build:
+    name: Verify Docker Image Build
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Test Build Docker Image
+        run: docker build -t thriftzone-ci-test .
