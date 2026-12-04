@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <rect width="400" height="300" fill="#e2e8f0" />
+  <rect x="145" y="95" width="110" height="80" rx="8" fill="#cbd5e1" />
+  <circle cx="172" cy="120" r="10" fill="#94a3b8" />
+  <polygon points="155,165 188,135 212,155 228,142 245,165" fill="#94a3b8" />
+  <text x="200" y="205" font-family="Arial, sans-serif" font-size="14" fill="#64748b" text-anchor="middle">ThriftZone Preloved</text>
+</svg>
