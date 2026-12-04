@@ -98,7 +98,7 @@ include __DIR__ . '/includes/header.php';
                             src="/<?= htmlspecialchars($oi['photo']) ?>"
                             alt="<?= htmlspecialchars($oi['title']) ?>"
                             style="width:40px;height:40px;object-fit:cover;border-radius:4px;"
-                            onerror="this.src='/assets/img/sample/placeholder.svg'"
+                            onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';"
                         >
                         <div>
                             <div style="font-weight:600;"><?= htmlspecialchars($oi['title']) ?></div>

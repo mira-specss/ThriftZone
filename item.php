@@ -58,7 +58,7 @@ include __DIR__ . '/includes/header.php';
             src="/<?= htmlspecialchars($item['photo']) ?>"
             alt="<?= htmlspecialchars($item['title']) ?>"
             class="item-detail-img"
-            onerror="this.src='/assets/img/sample/placeholder.svg'"
+            onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';"
         >
     </div>
 

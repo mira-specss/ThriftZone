@@ -73,7 +73,7 @@ include __DIR__ . '/includes/header.php';
                             src="/<?= htmlspecialchars($ci['photo']) ?>"
                             alt="<?= htmlspecialchars($ci['title']) ?>"
                             class="cart-thumb"
-                            onerror="this.src='/assets/img/sample/placeholder.svg'"
+                            onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';"
                         >
                     </td>
                     <td>

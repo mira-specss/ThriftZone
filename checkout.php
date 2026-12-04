@@ -212,7 +212,7 @@ include __DIR__ . '/includes/header.php';
                 src="/<?= htmlspecialchars($ci['photo']) ?>"
                 alt="<?= htmlspecialchars($ci['title']) ?>"
                 class="order-thumb"
-                onerror="this.src='/assets/img/sample/placeholder.svg'"
+                onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';"
             >
             <div style="flex:1;min-width:0;">
                 <div style="font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">

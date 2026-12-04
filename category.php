@@ -210,7 +210,7 @@ include __DIR__ . '/includes/header.php';
         return `
         <a href="/item.php?id=${item.id}" class="item-card${sold ? ' opacity-70' : ''}">
             <img src="${img}" alt="${item.title}" class="item-card-img"
-                 onerror="this.src='/assets/img/sample/placeholder.svg'">
+                 onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';">
             <div class="item-card-body">
                 <div class="item-card-title">${item.title}</div>
                 <div class="item-card-price">${price}</div>
