@@ -18,8 +18,8 @@ docker compose exec -T db pg_dump -U thrift_user thriftzone_db | gzip > "$BACKUP
 tar -czf "$BACKUP_DIR/uploads_${TIMESTAMP}.tar.gz" -C "$PROJECT_DIR" uploads
 
 # 3. Unggah kedua arsip ke Google Cloud Storage
-gcloud storage cp "$BACKUP_DIR/db_${TIMESTAMP}.sql.gz" "gs://${BUCKET_NAME}/daily/db/"
-gcloud storage cp "$BACKUP_DIR/uploads_${TIMESTAMP}.tar.gz" "gs://${BUCKET_NAME}/daily/uploads/"
+gcloud storage cp "$BACKUP_DIR/db_${TIMESTAMP}.sql.gz" "gs://${BUCKET_NAME}/daily/db/db_${TIMESTAMP}.sql.gz"
+gcloud storage cp "$BACKUP_DIR/uploads_${TIMESTAMP}.tar.gz" "gs://${BUCKET_NAME}/daily/uploads/uploads_${TIMESTAMP}.tar.gz"
 
 # 4. Bersihkan file sementara di VM
 rm -rf "$BACKUP_DIR"
