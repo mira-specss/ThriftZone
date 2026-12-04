@@ -110,32 +110,32 @@ INSERT INTO items
   (user_id, category_id, title, description, subtype, target, "condition", size, price, photo)
 VALUES
   -- Fashion
-  (1, 1, 'Kemeja Flannel Kotak-kotak', 'Kemeja flannel uniqlo bekas pakai 3x, kondisi sangat baik, tidak ada cacat.', 'Clothes', 'Men', 'Like new', 'L', 85000, 'assets/img/sample/fashion-01.svg'),
-  (2, 1, 'Dress Floral Summer', 'Dress cantik motif bunga, hanya dipakai sekali untuk pesta.', 'Clothes', 'Women', 'Like new', 'M', 120000, 'assets/img/sample/fashion-02.svg'),
-  (1, 1, 'Sepatu Sneakers Nike', 'Nike Air Force One ukuran 42, sole masih bagus, upper 95%.', 'Shoes', 'Men', 'Good', '42', 350000, 'assets/img/sample/fashion-03.svg'),
-  (2, 1, 'Tas Selempang Kulit Coklat', 'Tas kulit sintetis warna coklat, cocok untuk hangout.', 'Bags', 'Women', 'Good', 'Free Size', 95000, 'assets/img/sample/fashion-04.svg'),
-  (1, 1, 'Topi Baseball Hitam', 'Topi unbranded hitam polos, kondisi baik, ada noda kecil di brim.', 'Accessories', 'Unisex', 'Fair', 'Free Size', 25000, 'assets/img/sample/fashion-05.svg'),
+  (1, 1, 'Kemeja Flannel Kotak-kotak', 'Kemeja flannel uniqlo bekas pakai 3x, kondisi sangat baik, tidak ada cacat.', 'Clothes', 'Men', 'Like new', 'L', 85000, 'assets/img/sample/fashion-01.jpg'),
+  (2, 1, 'Dress Floral Summer', 'Dress cantik motif bunga, hanya dipakai sekali untuk pesta.', 'Clothes', 'Women', 'Like new', 'M', 120000, 'assets/img/sample/fashion-02.jpg'),
+  (1, 1, 'Sepatu Sneakers Nike', 'Nike Air Force One ukuran 42, sole masih bagus, upper 95%.', 'Shoes', 'Men', 'Good', '42', 350000, 'assets/img/sample/fashion-03.jpg'),
+  (2, 1, 'Tas Selempang Kulit Coklat', 'Tas kulit sintetis warna coklat, cocok untuk hangout.', 'Bags', 'Women', 'Good', 'Free Size', 95000, 'assets/img/sample/fashion-04.jpg'),
+  (1, 1, 'Topi Baseball Hitam', 'Topi unbranded hitam polos, kondisi baik, ada noda kecil di brim.', 'Accessories', 'Unisex', 'Fair', 'Free Size', 25000, 'assets/img/sample/fashion-05.jpg'),
 
   -- Entertainment
-  (2, 2, 'Novel Laskar Pelangi', 'Novel Andrea Hirata edisi pertama, halaman sedikit menguning tapi lengkap.', 'Books', 'Unisex', 'Good', NULL, 40000, 'assets/img/sample/ent-01.svg'),
-  (1, 2, 'Vinyl The Beatles Abbey Road', 'Vinyl 12 inch original pressing, sleeve VG, disc NM.', 'Vinyl & CDs', 'Unisex', 'Like new', NULL, 450000, 'assets/img/sample/ent-02.svg'),
-  (2, 2, 'PS4 Game Spider-Man', 'Kaset PS4 Spider-Man region 3, lengkap dengan case.', 'Games', 'Unisex', 'Like new', NULL, 180000, 'assets/img/sample/ent-03.svg'),
-  (1, 2, 'DVD Film The Dark Knight', 'DVD original The Dark Knight, case mulus, disc bagus.', 'Movies', 'Unisex', 'Good', NULL, 25000, 'assets/img/sample/ent-04.svg'),
+  (2, 2, 'Novel Laskar Pelangi', 'Novel Andrea Hirata edisi pertama, halaman sedikit menguning tapi lengkap.', 'Books', 'Unisex', 'Good', NULL, 40000, 'assets/img/sample/ent-01.jpg'),
+  (1, 2, 'Vinyl The Beatles Abbey Road', 'Vinyl 12 inch original pressing, sleeve VG, disc NM.', 'Vinyl & CDs', 'Unisex', 'Like new', NULL, 450000, 'assets/img/sample/ent-02.jpg'),
+  (2, 2, 'PS4 Game Spider-Man', 'Kaset PS4 Spider-Man region 3, lengkap dengan case.', 'Games', 'Unisex', 'Like new', NULL, 180000, 'assets/img/sample/ent-03.jpg'),
+  (1, 2, 'DVD Film The Dark Knight', 'DVD original The Dark Knight, case mulus, disc bagus.', 'Movies', 'Unisex', 'Good', NULL, 25000, 'assets/img/sample/ent-04.jpg'),
 
   -- Utilities
-  (2, 3, 'Blender Miyako 500W', 'Blender bekas masih mulus, semua pisau lengkap, sudah dicuci bersih.', 'Kitchenware', 'Unisex', 'Good', NULL, 120000, 'assets/img/sample/util-01.svg'),
-  (1, 3, 'Lampu Hias LED Fairy Light', 'String light 10 meter 100 LED putih hangat, dengan baterai.', 'Home Decor', 'Unisex', 'Like new', NULL, 55000, 'assets/img/sample/util-02.svg'),
-  (2, 3, 'Earphone Sony MDR-EX15', 'Earphone kabel Sony, suara masih jernih, kondisi 90%.', 'Electronics', 'Unisex', 'Good', NULL, 45000, 'assets/img/sample/util-03.svg'),
-  (1, 3, 'Set Obeng Jualalan 12 pcs', 'Set obeng plus dan minus, kondisi sangat baik.', 'Tools', 'Unisex', 'Good', NULL, 35000, 'assets/img/sample/util-04.svg'),
+  (2, 3, 'Blender Miyako 500W', 'Blender bekas masih mulus, semua pisau lengkap, sudah dicuci bersih.', 'Kitchenware', 'Unisex', 'Good', NULL, 120000, 'assets/img/sample/util-01.jpg'),
+  (1, 3, 'Lampu Hias LED Fairy Light', 'String light 10 meter 100 LED putih hangat, dengan baterai.', 'Home Decor', 'Unisex', 'Like new', NULL, 55000, 'assets/img/sample/util-02.jpg'),
+  (2, 3, 'Earphone Sony MDR-EX15', 'Earphone kabel Sony, suara masih jernih, kondisi 90%.', 'Electronics', 'Unisex', 'Good', NULL, 45000, 'assets/img/sample/util-03.jpg'),
+  (1, 3, 'Set Obeng Jualalan 12 pcs', 'Set obeng plus dan minus, kondisi sangat baik.', 'Tools', 'Unisex', 'Good', NULL, 35000, 'assets/img/sample/util-04.jpg'),
 
   -- Collectibles
-  (2, 4, 'Littlest Pet Shop Figurine', 'Figurin Littlest Pet Shop set 3 pcs, kondisi baik, tidak ada bagian yang rusak. Cocok untuk kolektor atau hadiah.', 'Toys', 'Unisex', 'Good', NULL, 50000, 'assets/img/sample/col-01.svg'),
-  (1, 4, 'Hot Wheels Seri Muscle Mania', 'Hot Wheels diecast seri muscle mania, masih in blister.', 'Toys', 'Unisex', 'Like new', NULL, 65000, 'assets/img/sample/col-02.svg'),
-  (2, 4, 'Figma Attack on Titan Levi', 'Figma Levi Ackerman skala 1/12, lengkap dengan aksesoris.', 'Figurines', 'Unisex', 'Like new', NULL, 320000, 'assets/img/sample/col-03.svg'),
-  (1, 4, 'Pokemon Trading Card Set', 'Bundle 20 kartu Pokemon campuran, termasuk 2 holographic.', 'Trading Cards', 'Unisex', 'Good', NULL, 150000, 'assets/img/sample/col-04.svg'),
-  (2, 4, 'Koin Kuno Belanda 1941', 'Koin 2.5 cent Belanda tahun 1941, kondisi cukup baik untuk usia.', 'Coins & Stamps', 'Unisex', 'Fair', NULL, 85000, 'assets/img/sample/col-05.svg'),
+  (2, 4, 'Littlest Pet Shop Figurine', 'Figurin Littlest Pet Shop set 3 pcs, kondisi baik, tidak ada bagian yang rusak. Cocok untuk kolektor atau hadiah.', 'Toys', 'Unisex', 'Good', NULL, 50000, 'assets/img/sample/col-01.jpg'),
+  (1, 4, 'Hot Wheels Seri Muscle Mania', 'Hot Wheels diecast seri muscle mania, masih in blister.', 'Toys', 'Unisex', 'Like new', NULL, 65000, 'assets/img/sample/col-02.jpg'),
+  (2, 4, 'Figma Attack on Titan Levi', 'Figma Levi Ackerman skala 1/12, lengkap dengan aksesoris.', 'Figurines', 'Unisex', 'Like new', NULL, 320000, 'assets/img/sample/col-03.jpg'),
+  (1, 4, 'Pokemon Trading Card Set', 'Bundle 20 kartu Pokemon campuran, termasuk 2 holographic.', 'Trading Cards', 'Unisex', 'Good', NULL, 150000, 'assets/img/sample/col-04.jpg'),
+  (2, 4, 'Koin Kuno Belanda 1941', 'Koin 2.5 cent Belanda tahun 1941, kondisi cukup baik untuk usia.', 'Coins & Stamps', 'Unisex', 'Fair', NULL, 85000, 'assets/img/sample/col-05.jpg'),
 
   -- Other
-  (1, 5, 'Tanaman Kaktus Mini', 'Kaktus mini dalam pot keramik, tinggi 8cm, tidak butuh banyak air.', 'Anything else', 'Unisex', 'Good', NULL, 30000, 'assets/img/sample/other-01.svg'),
-  (2, 5, 'Puzzle 1000 pcs Pemandangan', 'Puzzle 1000 keping pemandangan alam, lengkap, sudah dirakit sekali.', 'Anything else', 'Unisex', 'Good', NULL, 60000, 'assets/img/sample/other-02.svg'),
-  (1, 5, 'Baju Bayi 0-6 Bulan Set', 'Set baju bayi 5 pcs ukuran 0-6 bulan, bersih, kondisi baik.', 'Anything else', 'Toddler', 'Good', '0-6M', 75000, 'assets/img/sample/other-03.svg');
+  (1, 5, 'Tanaman Kaktus Mini', 'Kaktus mini dalam pot keramik, tinggi 8cm, tidak butuh banyak air.', 'Anything else', 'Unisex', 'Good', NULL, 30000, 'assets/img/sample/other-01.jpg'),
+  (2, 5, 'Puzzle 1000 pcs Pemandangan', 'Puzzle 1000 keping pemandangan alam, lengkap, sudah dirakit sekali.', 'Anything else', 'Unisex', 'Good', NULL, 60000, 'assets/img/sample/other-02.jpg'),
+  (1, 5, 'Baju Bayi 0-6 Bulan Set', 'Set baju bayi 5 pcs ukuran 0-6 bulan, bersih, kondisi baik.', 'Anything else', 'Toddler', 'Good', '0-6M', 75000, 'assets/img/sample/other-03.jpg');
