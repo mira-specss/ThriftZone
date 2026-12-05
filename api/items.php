@@ -41,10 +41,11 @@ try {
         $conditions = array_filter(explode(',', $_GET['condition']));
         $validCond  = ['Like new','Good','Fair'];
         $conditions = array_intersect($conditions, $validCond);
-        if ($conditions) {
-            $in = implode(',', array_fill(0, count($conditions), '?'));
-            $where[] = "i.`condition` IN ($in)";
-        }
+        if (!empty($conditions)) {
+        $in = implode(',', array_fill(0, count($conditions), '?'));
+        $sql2 .= " AND i.\"condition\" IN ($in)";
+        $allParams = array_merge($allParams, array_values($conditions));
+    }
     }
 
     // Sort

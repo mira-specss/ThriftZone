@@ -45,8 +45,8 @@ try {
         }
 
         // Insert or ignore if already in cart
-        $ins = $db->prepare(
-            'INSERT IGNORE INTO cart_items (user_id, item_id) VALUES (?, ?)'
+        $$ins = $db->prepare(
+            'INSERT INTO cart_items (user_id, item_id) VALUES (?, ?) ON CONFLICT (user_id, item_id) DO NOTHING'
         );
         $ins->execute([$userId, $itemId]);
 

@@ -19,7 +19,7 @@ if ($query !== '') {
             'SELECT i.id, i.title, i.price, i.photo, i.condition, i.is_sold, c.name AS category_name
              FROM items i
              JOIN categories c ON c.id = i.category_id
-             WHERE i.title LIKE ? OR i.description LIKE ?
+             WHERE i.title ILIKE ? OR i.description ILIKE ?
              ORDER BY i.created_at DESC
              LIMIT 60'
         );

@@ -28,7 +28,9 @@ try {
     $db = getDB();
 
     if ($action === 'add') {
-        $ins = $db->prepare('INSERT IGNORE INTO wishlist (user_id, item_id) VALUES (?, ?)');
+        $ins = $db->prepare(
+            'INSERT INTO wishlist (user_id, item_id) VALUES (?, ?) ON CONFLICT (user_id, item_id) DO NOTHING'
+        );
         $ins->execute([$userId, $itemId]);
         echo json_encode(['success' => true, 'wished' => true, 'message' => 'Ditambahkan ke wishlist.']);
     } elseif ($action === 'remove') {
