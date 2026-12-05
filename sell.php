@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $ins = $db->prepare(
                 'INSERT INTO items
-                   (user_id, category_id, title, description, subtype, target, `condition`, size, price, photo)
+                   (user_id, category_id, title, description, subtype, target, "condition", size, price, photo)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
