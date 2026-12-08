@@ -34,7 +34,7 @@ include __DIR__ . '/includes/header.php';
     <!-- Hero banner -->
     <section class="hero">
         <div class="container">
-            <h1>Belanja Preloved, <span style="color:var(--color-teal-light)">Hemat &amp; Berkelas</span></h1>
+            <h1>Belanjain Preloved, <span style="color:var(--color-teal-light)">Hemat &amp; Berkelas</span></h1>
             <p>Temukan barang second-hand berkualitas dari seluruh Indonesia. Jual barangmu yang tidak terpakai sekarang!</p>
             <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
                 <a href="/category.php?id=1" class="btn btn-primary">Jelajahi Barang</a>
