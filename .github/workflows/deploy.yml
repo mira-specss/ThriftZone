@@ -29,6 +29,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd /home/${{ secrets.SERVER_USERNAME }}/thriftzone
+            mkdir -p uploads && chmod -R 775 uploads
             docker compose up -d --build
       
       - name: Copy files via SSH
