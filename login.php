@@ -26,17 +26,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         try {
             $db   = getDB();
-            $stmt = $db->prepare('SELECT id, name, password FROM users WHERE email = ?');
+            $stmt = $db->prepare('SELECT id, name, password, role FROM users WHERE email = ?');
             $stmt->execute([$email]);
             $user = $stmt->fetch();
 
             if ($user && password_verify($password, $user['password'])) {
                 // Login success
                 session_regenerate_id(true);
-                $_SESSION['user_id']   = $user['id'];
+                $_SESSION['user_id']   = (int) $user['id'];
                 $_SESSION['user_name'] = $user['name'];
+                $_SESSION['user_role'] = $user['role'] ?? 'member';
                 $_SESSION['flash']     = ['type' => 'success', 'message' => 'Selamat datang kembali, ' . $user['name'] . '!'];
-                header('Location: /');
+                header('Location: ' . ($user['role'] === 'admin_qc' ? '/qc_dashboard.php' : '/'));
                 exit;
             } else {
                 $error = 'Email atau password salah.';
@@ -60,9 +61,9 @@ include __DIR__ . '/includes/header.php';
         <?php endif; ?>
 
         <!-- Demo credentials hint -->
-        <div class="alert alert-info" style="font-size:12px;">
-            <i class="bi bi-info-circle"></i>
-            Demo: <strong>budi@example.com</strong> / <strong>password123</strong>
+        <div class="alert alert-info" style="font-size:12px;flex-direction:column;align-items:flex-start;gap:4px;">
+            <div><i class="bi bi-info-circle"></i> Member: <strong>budi@example.com</strong> / <strong>password123</strong></div>
+            <div><i class="bi bi-shield-check"></i> Admin QC: <strong>qc@thriftzone.id</strong> / <strong>password123</strong></div>
         </div>
 
         <form method="POST" action="">

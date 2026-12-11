@@ -26,9 +26,13 @@
             <h4>Akun</h4>
             <ul>
                 <?php if (isset($_SESSION['user_id'])): ?>
+                    <li><a href="/wardrobe.php">Digital Wardrobe &amp; Eco-Impact</a></li>
                     <li><a href="/orders.php">Pesanan Saya</a></li>
                     <li><a href="/wishlist.php">Wishlist</a></li>
-                    <li><a href="/sell.php">Jual Barang</a></li>
+                    <li><a href="/sell.php">Titip Jual (Consignment)</a></li>
+                    <?php if (!empty($isAdminQc)): ?>
+                        <li><a href="/qc_dashboard.php">Dashboard Admin QC</a></li>
+                    <?php endif; ?>
                     <li><a href="/logout.php">Keluar</a></li>
                 <?php else: ?>
                     <li><a href="/login.php">Masuk</a></li>

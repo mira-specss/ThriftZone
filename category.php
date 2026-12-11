@@ -118,6 +118,16 @@ include __DIR__ . '/includes/header.php';
             <?php endforeach; ?>
         </div>
 
+        <!-- Official QC Grade -->
+        <div class="filter-section">
+            <h4>Official QC Grade</h4>
+            <?php foreach (['S' => 'Grade S (Mint)', 'A' => 'Grade A (Excellent)', 'B' => 'Grade B (Good)', 'C' => 'Grade C (Fair)'] as $gCode => $gLabel): ?>
+            <label>
+                <input type="checkbox" name="grade" value="<?= $gCode ?>" class="filter-input"> <?= $gLabel ?>
+            </label>
+            <?php endforeach; ?>
+        </div>
+
         <!-- Condition -->
         <div class="filter-section">
             <h4>Kondisi</h4>
@@ -133,6 +143,9 @@ include __DIR__ . '/includes/header.php';
             <h4>Urutan</h4>
             <label>
                 <input type="radio" name="sort" value="newest" class="filter-input" checked> Terbaru
+            </label>
+            <label>
+                <input type="radio" name="sort" value="grade_best" class="filter-input"> Skor QC Tertinggi
             </label>
             <label>
                 <input type="radio" name="sort" value="price_asc" class="filter-input"> Harga: Terendah
@@ -202,21 +215,59 @@ include __DIR__ . '/includes/header.php';
     }
 
     /* ── Render a single item card as HTML ── */
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function gradeBadgeClass(grade) {
+        if (grade === 'S') return 'badge-grade-s';
+        if (grade === 'A') return 'badge-grade-a';
+        if (grade === 'B') return 'badge-grade-b';
+        if (grade === 'C') return 'badge-grade-c';
+        return 'badge-condition';
+    }
+
     function cardHTML(item) {
-        const sold   = item.is_sold == 1;
-        const price  = 'Rp' + parseInt(item.price).toLocaleString('id-ID');
-        const img    = '/' + item.photo;
-        const badge  = sold ? '<span class="badge-sold">Terjual</span>' : '<span class="badge-condition">' + item.condition + '</span>';
+        const sold  = item.is_sold == 1;
+        const price = 'Rp' + parseInt(item.price, 10).toLocaleString('id-ID');
+        const img   = '/' + escapeHtml(item.photo);
+        const grade = item.assigned_grade || '';
+        const cycle = parseInt(item.cycle_count || 1, 10);
+
+        const floatGrade = grade
+            ? `<span class="card-grade-float ${gradeBadgeClass(grade)}">Grade ${escapeHtml(grade)}</span>`
+            : '';
+        const floatCycle = cycle > 1
+            ? `<span class="card-cycle-float"><i class="bi bi-recycle"></i> C${cycle}</span>`
+            : '';
+
+        let badge = '';
+        if (sold) {
+            badge = '<span class="badge-sold">Terjual</span>';
+        } else if (grade) {
+            badge = `<span class="grade-pill ${gradeBadgeClass(grade)}">Grade ${escapeHtml(grade)}</span>`;
+        } else {
+            badge = `<span class="badge-condition">${escapeHtml(item.condition)}</span>`;
+        }
+
         return `
         <a href="/item.php?id=${item.id}" class="item-card${sold ? ' opacity-70' : ''}">
-            <img src="${img}" alt="${item.title}" class="item-card-img"
-                 onerror="this.onerror=null; this.src='assets/img/sample/placeholder.svg';">
+            <div class="item-card-img-wrap">
+                <img src="${img}" alt="${escapeHtml(item.title)}" class="item-card-img"
+                     onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';">
+                ${floatGrade}
+                ${floatCycle}
+            </div>
             <div class="item-card-body">
-                <div class="item-card-title">${item.title}</div>
+                <div class="item-card-title">${escapeHtml(item.title)}</div>
                 <div class="item-card-price">${price}</div>
                 <div class="item-card-meta">
                     ${badge}
-                    <span>${item.target || ''}</span>
+                    <span>${escapeHtml(item.target || '')}</span>
                 </div>
             </div>
         </a>`;
@@ -232,6 +283,7 @@ include __DIR__ . '/includes/header.php';
         const targets    = [...document.querySelectorAll('input[name="target"]:checked')].map(i => i.value);
         const subtypes   = [...document.querySelectorAll('input[name="subtype"]:checked')].map(i => i.value);
         const conditions = [...document.querySelectorAll('input[name="condition"]:checked')].map(i => i.value);
+        const grades     = [...document.querySelectorAll('input[name="grade"]:checked')].map(i => i.value);
         const sortEl     = document.querySelector('input[name="sort"]:checked');
         const sort       = sortEl ? sortEl.value : 'newest';
 
@@ -240,6 +292,7 @@ include __DIR__ . '/includes/header.php';
         if (targets.length)    params.set('target',    targets.join(','));
         if (subtypes.length)   params.set('subtype',   subtypes.join(','));
         if (conditions.length) params.set('condition', conditions.join(','));
+        if (grades.length)     params.set('grade',     grades.join(','));
         params.set('sort', sort);
 
         fetch('/api/items.php?' + params.toString())

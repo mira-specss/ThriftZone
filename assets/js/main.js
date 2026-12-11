@@ -247,12 +247,12 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* Sell form client-side validation */
+    /* Sell / Consignment form client-side validation */
     const sellForm = document.getElementById('sellForm');
     if (sellForm) {
         sellForm.addEventListener('submit', function (e) {
             let valid = true;
-            ['title', 'price', 'category_id'].forEach(id => {
+            ['title', 'price', 'category_id', 'courier_name', 'tracking_number'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el && !el.value.trim()) {
                     el.classList.add('is-invalid');
@@ -263,7 +263,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             if (!valid) {
                 e.preventDefault();
-                showToast('Mohon isi semua kolom wajib.', 'error');
+                showToast('Mohon isi semua kolom wajib termasuk kurir & nomor resi inbound.', 'error');
             }
         });
     }
@@ -323,5 +323,49 @@ document.addEventListener('click', async function (e) {
     } catch {
         showToast('Koneksi error.', 'error');
         btn.disabled = false;
+    }
+});
+
+/* Complete order ("Pesanan Selesai" -> Release Escrow, Eco-Impact & Digital Wardrobe) */
+document.addEventListener('click', async function (e) {
+    const btn = e.target.closest('.complete-order-btn');
+    if (!btn) return;
+
+    const ok = confirm(
+        'Konfirmasi pesanan telah diterima dengan baik?\n\n' +
+        'Dana Escrow akan dilepas ke Seller, Eco-Impact Points dikreditkan, dan barang otomatis masuk ke Digital Wardrobe kamu.'
+    );
+    if (!ok) return;
+
+    btn.disabled = true;
+    const prevHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memproses…';
+
+    try {
+        const res = await fetch('/api/order_action.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'complete',
+                order_id: parseInt(btn.dataset.orderId, 10)
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            const eco = data.eco_earned || {};
+            const ecoMsg = eco.points_earned
+                ? ` (+${eco.co2_saved_kg} kg CO₂, +${eco.points_earned} Eco Points!)`
+                : '';
+            showToast('Pesanan selesai & masuk Digital Wardrobe!' + ecoMsg);
+            setTimeout(() => { window.location.reload(); }, 1100);
+        } else {
+            showToast(data.message || 'Gagal menyelesaikan pesanan.', 'error');
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+        }
+    } catch {
+        showToast('Koneksi error.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
     }
 });

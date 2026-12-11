@@ -30,13 +30,17 @@ try {
     $db = getDB();
 
     if ($action === 'add') {
-        // Check if item exists and not sold
-        $stmt = $db->prepare('SELECT id, is_sold FROM items WHERE id = ?');
+        // Check if item exists, is LISTED, and not sold
+        $stmt = $db->prepare('SELECT id, is_sold, consignment_status FROM items WHERE id = ?');
         $stmt->execute([$itemId]);
         $item = $stmt->fetch();
 
         if (!$item) {
             echo json_encode(['success' => false, 'message' => 'Barang tidak ditemukan.']);
+            exit;
+        }
+        if ($item['consignment_status'] !== 'LISTED') {
+            echo json_encode(['success' => false, 'message' => 'Barang belum lolos QC / tidak tersedia di katalog.']);
             exit;
         }
         if ($item['is_sold']) {

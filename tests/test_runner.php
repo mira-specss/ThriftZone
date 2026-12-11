@@ -1,6 +1,6 @@
 <?php
 /**
- * Automated Unit & Integration Test Runner untuk ThriftZone
+ * Automated Unit & Integration Test Runner untuk ThriftZone (V1 + V2)
  */
 
 $passed = 0;
@@ -21,7 +21,9 @@ function assertTrue(bool $condition, string $testName): void {
     assertEquals(true, $condition, $testName);
 }
 
-echo "=== Menjalankan Unit Test Logika Bisnis ThriftZone ===\n";
+require_once __DIR__ . '/../includes/v2_helpers.php';
+
+echo "=== Menjalankan Unit Test Logika Bisnis ThriftZone (V1 & V2) ===\n";
 
 // 1. Test kalkulasi total harga + ongkos kirim default (Rp 10.000)
 $subtotal = 75000;
@@ -39,7 +41,27 @@ $allowedStatuses = ['Pending Payment', 'Paid', 'Packed', 'Shipped', 'Delivered',
 assertTrue(in_array('Pending Payment', $allowedStatuses, true), "Validasi status awal 'Pending Payment'");
 assertTrue(in_array('Cancelled', $allowedStatuses, true), "Validasi status pembatalan 'Cancelled'");
 
-echo "\n=== Menjalankan Integration Test Database PostgreSQL ===\n";
+// 4. Unit Test V2: Official Condition Grading (S/A/B/C)
+assertEquals('S', calculateQcGrade(95), "Grading QC skor 95 -> Grade S");
+assertEquals('S', calculateQcGrade(90), "Grading QC skor batas 90 -> Grade S");
+assertEquals('A', calculateQcGrade(82), "Grading QC skor 82 -> Grade A");
+assertEquals('B', calculateQcGrade(65), "Grading QC skor 65 -> Grade B");
+assertEquals('C', calculateQcGrade(45), "Grading QC skor 45 -> Grade C");
+
+// 5. Unit Test V2: Split Komisi Platform (20%) & Net Payout Seller (80%)
+$split = calculateCommissionSplit(150000, 20.0);
+assertEquals(30000.0, $split['commission_amount'], "Komisi platform 20% dari Rp150.000 = Rp30.000");
+assertEquals(120000.0, $split['seller_net_amount'], "Net payout Seller 80% dari Rp150.000 = Rp120.000");
+
+// 6. Unit Test V2: Eco-Level Progression & Re-Thrift Asset UID Lineage
+assertEquals('Eco Starter', calculateEcoLevel(40), "Eco Level 40 pts -> Eco Starter");
+assertEquals('Green Thrifter', calculateEcoLevel(150), "Eco Level 150 pts -> Green Thrifter");
+assertEquals('Circular Hero', calculateEcoLevel(350), "Eco Level 350 pts -> Circular Hero");
+assertEquals('Earth Guardian', calculateEcoLevel(750), "Eco Level 750 pts -> Earth Guardian");
+assertEquals('TZ-2026-000001-C2', buildLineageAssetUid('TZ-2026-000001', 2), "Lineage Asset UID Cycle #2");
+assertEquals('TZ-2026-000001-C3', buildLineageAssetUid('TZ-2026-000001-C2', 3), "Lineage Asset UID Cycle #3 tidak dobel suffix");
+
+echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
 // Menguji file config/db.php agar dipastikan tidak error saat dimuat
 require_once __DIR__ . '/../config/db.php';
@@ -58,34 +80,278 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
 
-    // 4. Cek seed data kategori (harus ada 5 kategori)
+    // V1 Checks
     $catCount = (int) $db->query("SELECT COUNT(*) FROM categories")->fetchColumn();
     assertEquals(5, $catCount, "Seed data memiliki 5 kategori");
 
-    // 5. Cek seed data barang (minimal 21 item)
     $itemCount = (int) $db->query("SELECT COUNT(*) FROM items")->fetchColumn();
     assertTrue($itemCount >= 21, "Seed data memiliki minimal 21 barang preloved");
 
-    // 6. Cek akun demo tersedia
-    $stmt = $db->prepare("SELECT email FROM users WHERE email = :email");
-    $stmt->execute(['email' => 'budi@example.com']);
-    $userRow = $stmt->fetch();
-    assertEquals('budi@example.com', $userRow['email'] ?? null, "Akun pengguna demo budi@example.com tersedia");
+    $stmt = $db->prepare("SELECT id, email FROM users WHERE email = ?");
+    $stmt->execute(['budi@example.com']);
+    $budiRow = $stmt->fetch();
+    assertEquals('budi@example.com', $budiRow['email'] ?? null, "Akun pengguna demo budi@example.com tersedia");
 
-    // 7. Simulasi bisnis: barang dibeli (is_sold = 1) lalu pesanan dibatalkan (is_sold = 0)
+    $stmt->execute(['siti@example.com']);
+    $sitiRow = $stmt->fetch();
+    assertEquals('siti@example.com', $sitiRow['email'] ?? null, "Akun pengguna demo siti@example.com tersedia");
+
+    // V2 Seed Checks
+    $qcStmt = $db->prepare("SELECT id, email, role, password FROM users WHERE email = ?");
+    $qcStmt->execute(['qc@thriftzone.id']);
+    $qcAdmin = $qcStmt->fetch();
+    assertEquals('admin_qc', $qcAdmin['role'] ?? null, "Seed akun Admin QC (qc@thriftzone.id) memiliki role admin_qc");
+    assertTrue(password_verify('password123', $qcAdmin['password'] ?? ''), "Password akun Admin QC cocok dengan 'password123'");
+
+    $pkgCount = (int) $db->query("SELECT COUNT(*) FROM eco_packaging_materials")->fetchColumn();
+    assertTrue($pkgCount >= 3, "Seed eco_packaging_materials minimal 3 kemasan ramah lingkungan");
+
+    $bmCount = (int) $db->query("SELECT COUNT(*) FROM eco_impact_benchmarks")->fetchColumn();
+    assertTrue($bmCount >= 6, "Seed eco_impact_benchmarks minimal 6 benchmark dampak lingkungan");
+
+    // V1 Regression: barang dibeli lalu dibatalkan
     $db->beginTransaction();
-    $sampleItemId = (int) $db->query("SELECT id FROM items WHERE is_sold = 0 LIMIT 1")->fetchColumn();
-    
-    $db->prepare("UPDATE items SET is_sold = 1 WHERE id = :id")->execute(['id' => $sampleItemId]);
+    $sampleItemId = (int) $db->query("SELECT id FROM items WHERE is_sold = 0 AND consignment_status = 'LISTED' LIMIT 1")->fetchColumn();
+
+    $db->prepare("UPDATE items SET is_sold = 1, consignment_status = 'SOLD' WHERE id = ?")->execute([$sampleItemId]);
     $soldState = (int) $db->query("SELECT is_sold FROM items WHERE id = {$sampleItemId}")->fetchColumn();
     assertEquals(1, $soldState, "Status barang berubah menjadi terjual (is_sold = 1)");
 
-    $db->prepare("UPDATE items SET is_sold = 0 WHERE id = :id")->execute(['id' => $sampleItemId]);
+    $db->prepare("UPDATE items SET is_sold = 0, consignment_status = 'LISTED' WHERE id = ?")->execute([$sampleItemId]);
     $restoredState = (int) $db->query("SELECT is_sold FROM items WHERE id = {$sampleItemId}")->fetchColumn();
     assertEquals(0, $restoredState, "Status barang kembali tersedia setelah pesanan dibatalkan (is_sold = 0)");
     $db->rollBack();
 
+    // =========================================================================
+    // V2 End-to-End Integration Test (Rolled back so DB remains clean)
+    // Consignment Inbound -> QC Grading + Defect Pins -> Eco-Packaging Checkout
+    // -> Escrow Release + Eco-Impact + Digital Wardrobe -> 1-Click Re-Thrift
+    // =========================================================================
+    $db->beginTransaction();
+
+    $sellerId  = (int) $budiRow['id'];
+    $buyerId   = (int) $sitiRow['id'];
+    $qcAdminId = (int) $qcAdmin['id'];
+
+    // Step 1: Seller submits Consignment Inbound ticket (PENDING_INBOUND)
+    $origAssetUid = generateAssetUid($db);
+    $insItem = $db->prepare(
+        'INSERT INTO items
+           (user_id, category_id, title, description, subtype, target, "condition",
+            size, price, photo, is_sold, asset_uid, cycle_count, consignment_status)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, \'PENDING_INBOUND\')
+         RETURNING id'
+    );
+    $insItem->execute([
+        $sellerId,
+        'Jaket Denim Vintage Levi\'s Test',
+        'Barang uji coba end-to-end V2',
+        'Clothes',
+        'Unisex',
+        'Like new',
+        'L',
+        200000,
+        'assets/img/sample/placeholder.svg',
+        $origAssetUid,
+    ]);
+    $v2ItemId = (int) $insItem->fetchColumn();
+
+    $db->prepare(
+        "INSERT INTO consignment_inbounds (item_id, seller_id, courier_name, tracking_number, inbound_status, is_rethrift)
+         VALUES (?, ?, 'JNE', 'JNE-TEST-V2-001', 'IN_TRANSIT', FALSE)"
+    )->execute([$v2ItemId, $sellerId]);
+
+    $listedCheckBefore = $db->prepare("SELECT COUNT(*) FROM items WHERE id = ? AND consignment_status = 'LISTED'");
+    $listedCheckBefore->execute([$v2ItemId]);
+    assertEquals(0, (int) $listedCheckBefore->fetchColumn(), "V2: Barang PENDING_INBOUND tidak muncul di katalog LISTED");
+
+    // Step 2: Admin QC receives package, assigns Official Grading (90 -> Grade S) & Defect Pin, then publishes (LISTED)
+    $db->prepare("UPDATE items SET consignment_status = 'IN_QC' WHERE id = ?")->execute([$v2ItemId]);
+    $db->prepare("UPDATE consignment_inbounds SET inbound_status = 'RECEIVED_AT_HUB', received_at = NOW() WHERE item_id = ?")
+       ->execute([$v2ItemId]);
+
+    $gradeScore = 23 + 22 + 21 + 24; // 90 => Grade S
+    $gradeCode  = calculateQcGrade($gradeScore);
+    $gradeStmt  = $db->prepare(
+        'INSERT INTO item_qc_gradings
+           (item_id, qc_by, color_score, stitching_score, stain_score, tag_completeness_score,
+            assigned_grade, actual_width_cm, actual_length_cm, qc_summary)
+         VALUES (?, ?, 23, 22, 21, 24, ?, 54.5, 71.0, ?)
+         RETURNING total_score, assigned_grade'
+    );
+    $gradeStmt->execute([$v2ItemId, $qcAdminId, $gradeCode, 'Sudah di-steam steril, warna pekat.']);
+    $gradeResult = $gradeStmt->fetch();
+    assertEquals(90, (int) $gradeResult['total_score'], "V2: Kolom generated total_score PostgreSQL = 90");
+    assertEquals('S', $gradeResult['assigned_grade'], "V2: Official Condition Grading tersimpan sebagai Grade S");
+
+    $db->prepare(
+        "INSERT INTO item_defect_pins (item_id, coord_x, coord_y, defect_type, severity, description)
+         VALUES (?, 34.50, 62.25, 'Noda', 'Minor', 'Noda samar 5mm di manset kiri')"
+    )->execute([$v2ItemId]);
+    $pinCount = (int) $db->query("SELECT COUNT(*) FROM item_defect_pins WHERE item_id = {$v2ItemId}")->fetchColumn();
+    assertEquals(1, $pinCount, "V2: Defect Pin tersimpan dengan koordinat persentase valid");
+
+    $db->prepare("UPDATE items SET consignment_status = 'LISTED', approved_by = ?, approved_at = NOW() WHERE id = ?")
+       ->execute([$qcAdminId, $v2ItemId]);
+    $db->prepare("UPDATE consignment_inbounds SET inbound_status = 'QC_DONE' WHERE item_id = ?")
+       ->execute([$v2ItemId]);
+
+    $listedCheckBefore->execute([$v2ItemId]);
+    assertEquals(1, (int) $listedCheckBefore->fetchColumn(), "V2: Barang tampil di katalog setelah lolos QC (LISTED)");
+
+    // Step 3: Buyer checks out with Eco-Packaging & Escrow Split Payout (20% commission)
+    $pkg = $db->query("SELECT id, unit_cost, stock_qty FROM eco_packaging_materials WHERE stock_qty > 0 ORDER BY id LIMIT 1")->fetch();
+    $pkgId          = (int) $pkg['id'];
+    $pkgCost        = (int) round((float) $pkg['unit_cost']);
+    $pkgStockBefore = (int) $pkg['stock_qty'];
+
+    $db->prepare("UPDATE eco_packaging_materials SET stock_qty = stock_qty - 1 WHERE id = ?")->execute([$pkgId]);
+    $pkgStockAfter = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE id = {$pkgId}")->fetchColumn();
+    assertEquals($pkgStockBefore - 1, $pkgStockAfter, "V2: Stok Eco-Packaging berkurang 1 saat checkout");
+
+    $itemSplit  = calculateCommissionSplit(200000, TZ_COMMISSION_RATE);
+    $orderTotal = 200000 + TZ_DEFAULT_SHIPPING + $pkgCost;
+
+    $ordStmt = $db->prepare(
+        "INSERT INTO orders
+           (user_id, fullname, address, phone, postal, subtotal, shipping,
+            packaging_id, packaging_cost, platform_fee_total, seller_payout_total,
+            escrow_status, status, total)
+         VALUES (?, 'Siti Buyer', 'Jl. Sirkular No. 10 Bandung', '081234567890', '40132',
+                 200000, 10000, ?, ?, ?, ?, 'HELD', 'Paid', ?)
+         RETURNING id"
+    );
+    $ordStmt->execute([
+        $buyerId,
+        $pkgId,
+        $pkgCost,
+        $itemSplit['commission_amount'],
+        $itemSplit['seller_net_amount'],
+        $orderTotal,
+    ]);
+    $v2OrderId = (int) $ordStmt->fetchColumn();
+
+    $oiStmt = $db->prepare(
+        'INSERT INTO order_items (order_id, item_id, price, seller_id, commission_rate, commission_amount, seller_net_amount)
+         VALUES (?, ?, 200000, ?, ?, ?, ?)
+         RETURNING id'
+    );
+    $oiStmt->execute([
+        $v2OrderId,
+        $v2ItemId,
+        $sellerId,
+        $itemSplit['commission_rate'],
+        $itemSplit['commission_amount'],
+        $itemSplit['seller_net_amount'],
+    ]);
+    $v2OrderItemId = (int) $oiStmt->fetchColumn();
+
+    $db->prepare(
+        "INSERT INTO payout_ledger
+           (order_id, order_item_id, seller_id, gross_amount, commission_rate, commission_amount, net_payout, payout_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'ESCROW_HELD')"
+    )->execute([
+        $v2OrderId,
+        $v2OrderItemId,
+        $sellerId,
+        $itemSplit['gross_amount'],
+        $itemSplit['commission_rate'],
+        $itemSplit['commission_amount'],
+        $itemSplit['seller_net_amount'],
+    ]);
+    $db->prepare("UPDATE items SET is_sold = 1, consignment_status = 'SOLD' WHERE id = ?")->execute([$v2ItemId]);
+
+    $ledgerHeld = $db->query("SELECT payout_status FROM payout_ledger WHERE order_item_id = {$v2OrderItemId}")->fetchColumn();
+    assertEquals('ESCROW_HELD', $ledgerHeld, "V2: Payout ledger tercatat dengan status ESCROW_HELD");
+
+    // Step 4: Buyer clicks "Pesanan Selesai" -> Delivered + Escrow RELEASED + Seller Wallet + Eco-Impact + Digital Wardrobe
+    $sellerWalletBefore = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
+    $buyerPointsBefore  = (int) $db->query("SELECT eco_points FROM users WHERE id = {$buyerId}")->fetchColumn();
+
+    $db->prepare("UPDATE orders SET status = 'Delivered', escrow_status = 'RELEASED', completed_at = NOW() WHERE id = ?")
+       ->execute([$v2OrderId]);
+    $settled = $db->prepare("UPDATE payout_ledger SET payout_status = 'SETTLED', settled_at = NOW() WHERE order_id = ? AND payout_status = 'ESCROW_HELD' RETURNING seller_id, net_payout");
+    $settled->execute([$v2OrderId]);
+    $settledRow = $settled->fetch();
+    $db->prepare("UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?")
+       ->execute([(float) $settledRow['net_payout'], (int) $settledRow['seller_id']]);
+
+    $sellerWalletAfter = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
+    assertEquals(round($sellerWalletBefore + 160000.0, 2), round($sellerWalletAfter, 2), "V2: Saldo wallet Seller bertambah Rp160.000 (80%) setelah Escrow cair");
+
+    $bm = getEcoBenchmark($db, 1, 'Clothes', 'Jaket Denim Vintage Levi\'s Test');
+    assertEquals(16.2, $bm['co2_saved_kg'], "V2: Benchmark Outerwear & Denim menghemat 16.20 kg CO2");
+    assertEquals(150, $bm['eco_points_reward'], "V2: Benchmark Outerwear & Denim memberi 150 Eco Points");
+
+    $insEco = $db->prepare(
+        'INSERT INTO eco_impact_logs (order_id, item_id, user_id, actor_role, co2_saved_kg, water_saved_liters, points_earned)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $insEco->execute([$v2OrderId, $v2ItemId, $buyerId, 'BUYER', $bm['co2_saved_kg'], $bm['water_saved_liters'], $bm['eco_points_reward']]);
+    $insEco->execute([$v2OrderId, $v2ItemId, $sellerId, 'SELLER', $bm['co2_saved_kg'], $bm['water_saved_liters'], $bm['eco_points_reward']]);
+
+    $newBuyerPts = $buyerPointsBefore + $bm['eco_points_reward'];
+    $db->prepare("UPDATE users SET eco_co2_saved_kg = eco_co2_saved_kg + ?, eco_water_saved_liters = eco_water_saved_liters + ?, eco_points = eco_points + ?, eco_level = ? WHERE id = ?")
+       ->execute([$bm['co2_saved_kg'], $bm['water_saved_liters'], $bm['eco_points_reward'], calculateEcoLevel($newBuyerPts), $buyerId]);
+
+    $buyerLevelAfter = $db->query("SELECT eco_level FROM users WHERE id = {$buyerId}")->fetchColumn();
+    assertEquals(calculateEcoLevel($newBuyerPts), $buyerLevelAfter, "V2: Eco-Level Buyer terbarui otomatis sesuai akumulasi Eco Points");
+
+    $wStmt = $db->prepare(
+        "INSERT INTO digital_wardrobe (owner_id, item_id, order_id, asset_uid, wardrobe_status)
+         VALUES (?, ?, ?, ?, 'OWNED')
+         RETURNING id"
+    );
+    $wStmt->execute([$buyerId, $v2ItemId, $v2OrderId, $origAssetUid]);
+    $wardrobeId = (int) $wStmt->fetchColumn();
+    assertTrue($wardrobeId > 0, "V2: Barang otomatis masuk Digital Wardrobe milik Buyer (OWNED)");
+
+    // Step 5: Buyer triggers 1-Click "Re-Thrift" -> clones item (parent_item_id, cycle_count = 2) + inbound ticket
+    $rethriftUid = generateAssetUid($db, $origAssetUid, 2);
+    $cloneStmt   = $db->prepare(
+        'INSERT INTO items
+           (user_id, category_id, title, description, subtype, target, "condition",
+            size, price, photo, is_sold, asset_uid, parent_item_id, cycle_count, consignment_status)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 2, \'PENDING_INBOUND\')
+         RETURNING id'
+    );
+    $cloneStmt->execute([
+        $buyerId,
+        'Jaket Denim Vintage Levi\'s Test',
+        'Re-Thrift Cycle #2',
+        'Clothes',
+        'Unisex',
+        'Like new',
+        'L',
+        170000,
+        'assets/img/sample/placeholder.svg',
+        $rethriftUid,
+        $v2ItemId,
+    ]);
+    $rethriftItemId = (int) $cloneStmt->fetchColumn();
+
+    $db->prepare(
+        "INSERT INTO consignment_inbounds (item_id, seller_id, courier_name, tracking_number, inbound_status, is_rethrift)
+         VALUES (?, ?, 'Drop-off Hub ThriftZone', 'RTZ-TEST-001', 'IN_TRANSIT', TRUE)"
+    )->execute([$rethriftItemId, $buyerId]);
+
+    $db->prepare("UPDATE digital_wardrobe SET wardrobe_status = 'RETHRIFT_PENDING', rethrift_item_id = ? WHERE id = ?")
+       ->execute([$rethriftItemId, $wardrobeId]);
+
+    $rtCheck = $db->query("SELECT parent_item_id, cycle_count, consignment_status FROM items WHERE id = {$rethriftItemId}")->fetch();
+    assertEquals($v2ItemId, (int) $rtCheck['parent_item_id'], "V2: Item Re-Thrift menautkan parent_item_id ke barang asal");
+    assertEquals(2, (int) $rtCheck['cycle_count'], "V2: Item Re-Thrift memiliki cycle_count = 2");
+    assertEquals('PENDING_INBOUND', $rtCheck['consignment_status'], "V2: Item Re-Thrift berstatus PENDING_INBOUND");
+
+    $wdAfter = $db->query("SELECT wardrobe_status FROM digital_wardrobe WHERE id = {$wardrobeId}")->fetchColumn();
+    assertEquals('RETHRIFT_PENDING', $wdAfter, "V2: Digital Wardrobe berubah menjadi RETHRIFT_PENDING setelah 1-Click Re-Thrift");
+
+    $db->rollBack();
+
 } catch (Throwable $e) {
+    if (isset($db) && $db->inTransaction()) {
+        $db->rollBack();
+    }
     echo "[FAIL] Koneksi/Query PostgreSQL gagal: " . $e->getMessage() . "\n";
     $failed++;
 }

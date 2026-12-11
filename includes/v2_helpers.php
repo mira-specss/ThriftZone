@@ -1,0 +1,353 @@
+<?php
+/**
+ * includes/v2_helpers.php
+ * Shared V2 business logic helpers for ThriftZone:
+ *   - Asset UID generation & Re-Thrift lineage
+ *   - Official Condition Grading calculation (S/A/B/C)
+ *   - Commission & Escrow split payout calculation
+ *   - Eco-Impact benchmark lookup & Eco-Level progression
+ *   - Session user & Admin QC role guards
+ */
+
+if (!defined('TZ_COMMISSION_RATE')) {
+    define('TZ_COMMISSION_RATE', 20.0);
+}
+if (!defined('TZ_DEFAULT_SHIPPING')) {
+    define('TZ_DEFAULT_SHIPPING', 10000);
+}
+
+/**
+ * Pure helper: formats a lineage asset_uid candidate for a given parent UID and cycle.
+ */
+function buildLineageAssetUid(string $parentUid, int $cycleCount): string {
+    $base = preg_replace('/-C\d+$/', '', trim($parentUid));
+    $suffix = '-C' . max(2, $cycleCount);
+    $maxBaseLen = 32 - strlen($suffix);
+    if (strlen($base) > $maxBaseLen) {
+        $base = substr($base, 0, $maxBaseLen);
+    }
+    return $base . $suffix;
+}
+
+/**
+ * Generates a unique asset_uid (max 32 chars) for new or re-thrifted items.
+ */
+function generateAssetUid(PDO $db, ?string $parentUid = null, int $cycleCount = 1): string {
+    $check = $db->prepare('SELECT 1 FROM items WHERE asset_uid = ? LIMIT 1');
+
+    if ($parentUid !== null && trim($parentUid) !== '' && $cycleCount > 1) {
+        $candidate = buildLineageAssetUid($parentUid, $cycleCount);
+        $check->execute([$candidate]);
+        if (!$check->fetchColumn()) {
+            return $candidate;
+        }
+        // Fallback if candidate somehow collides
+        for ($i = 0; $i < 10; $i++) {
+            $rand = strtoupper(bin2hex(random_bytes(2)));
+            $base = preg_replace('/-C\d+$/', '', trim($parentUid));
+            $suffix = '-C' . $cycleCount . '-' . $rand;
+            $candidate = substr($base, 0, 32 - strlen($suffix)) . $suffix;
+            $check->execute([$candidate]);
+            if (!$check->fetchColumn()) {
+                return $candidate;
+            }
+        }
+    }
+
+    $year = date('Y');
+    for ($i = 0; $i < 15; $i++) {
+        $candidate = 'TZ-' . $year . '-' . strtoupper(bin2hex(random_bytes(4)));
+        $check->execute([$candidate]);
+        if (!$check->fetchColumn()) {
+            return $candidate;
+        }
+    }
+
+    return 'TZ-' . $year . '-' . strtoupper(substr(uniqid('', true), -8));
+}
+
+/**
+ * Rule-based Official Condition Grading from total_score (0..100).
+ *   >= 90 => S (Mint / Like New)
+ *   >= 75 => A (Excellent)
+ *   >= 60 => B (Good / Minor Wear)
+ *   <  60 => C (Fair / Notable Flaws)
+ */
+function calculateQcGrade(int $totalScore): string {
+    if ($totalScore >= 90) {
+        return 'S';
+    }
+    if ($totalScore >= 75) {
+        return 'A';
+    }
+    if ($totalScore >= 60) {
+        return 'B';
+    }
+    return 'C';
+}
+
+/**
+ * Display metadata for official QC grades.
+ */
+function getGradeMeta(?string $grade): array {
+    return match ($grade) {
+        'S' => [
+            'grade' => 'S',
+            'label' => 'Grade S · Mint',
+            'short' => 'Grade S',
+            'class' => 'badge-grade-s',
+            'desc'  => 'Kondisi nyaris baru, warna cerah & jahitan sangat rapi',
+        ],
+        'A' => [
+            'grade' => 'A',
+            'label' => 'Grade A · Excellent',
+            'short' => 'Grade A',
+            'class' => 'badge-grade-a',
+            'desc'  => 'Kondisi sangat baik, tanda pemakaian sangat minim',
+        ],
+        'B' => [
+            'grade' => 'B',
+            'label' => 'Grade B · Good',
+            'short' => 'Grade B',
+            'class' => 'badge-grade-b',
+            'desc'  => 'Kondisi layak pakai baik, terdapat minus minor terverifikasi',
+        ],
+        'C' => [
+            'grade' => 'C',
+            'label' => 'Grade C · Fair',
+            'short' => 'Grade C',
+            'class' => 'badge-grade-c',
+            'desc'  => 'Tanda pemakaian jelas namun fungsional & ekonomis',
+        ],
+        default => [
+            'grade' => '',
+            'label' => 'Belum Dinilai',
+            'short' => 'Pre-V2',
+            'class' => 'badge-condition',
+            'desc'  => 'Belum memiliki laporan grading QC',
+        ],
+    };
+}
+
+/**
+ * Computes platform commission and seller net payout for a line item.
+ */
+function calculateCommissionSplit(int|float $grossAmount, float $commissionRate = TZ_COMMISSION_RATE): array {
+    $gross      = round((float) $grossAmount, 2);
+    $commission = round($gross * ($commissionRate / 100.0), 2);
+    $sellerNet  = round($gross - $commission, 2);
+
+    return [
+        'gross_amount'      => $gross,
+        'commission_rate'   => round($commissionRate, 2),
+        'commission_amount' => $commission,
+        'seller_net_amount' => $sellerNet,
+    ];
+}
+
+/**
+ * Maps accumulated eco_points to eco_level (max 30 chars).
+ */
+function calculateEcoLevel(int $ecoPoints): string {
+    if ($ecoPoints >= 700) {
+        return 'Earth Guardian';
+    }
+    if ($ecoPoints >= 300) {
+        return 'Circular Hero';
+    }
+    if ($ecoPoints >= 100) {
+        return 'Green Thrifter';
+    }
+    return 'Eco Starter';
+}
+
+/**
+ * Returns level progression info for UI progress bars.
+ */
+function getEcoLevelProgress(int $ecoPoints): array {
+    $tiers = [
+        ['name' => 'Eco Starter',    'min' => 0,   'next' => 100, 'next_name' => 'Green Thrifter'],
+        ['name' => 'Green Thrifter', 'min' => 100, 'next' => 300, 'next_name' => 'Circular Hero'],
+        ['name' => 'Circular Hero',  'min' => 300, 'next' => 700, 'next_name' => 'Earth Guardian'],
+        ['name' => 'Earth Guardian', 'min' => 700, 'next' => null,'next_name' => null],
+    ];
+
+    $current = $tiers[0];
+    foreach ($tiers as $tier) {
+        if ($ecoPoints >= $tier['min']) {
+            $current = $tier;
+        }
+    }
+
+    if ($current['next'] === null) {
+        return [
+            'level'      => $current['name'],
+            'next_level' => null,
+            'next_pts'   => null,
+            'remaining'  => 0,
+            'percent'    => 100,
+        ];
+    }
+
+    $span      = $current['next'] - $current['min'];
+    $progress  = max(0, $ecoPoints - $current['min']);
+    $percent   = (int) min(100, round(($progress / max(1, $span)) * 100));
+
+    return [
+        'level'      => $current['name'],
+        'next_level' => $current['next_name'],
+        'next_pts'   => $current['next'],
+        'remaining'  => max(0, $current['next'] - $ecoPoints),
+        'percent'    => $percent,
+    ];
+}
+
+/**
+ * Fetches eco-impact benchmark (CO2 kg, water liters, eco_points) for an item.
+ */
+function getEcoBenchmark(PDO $db, int $categoryId, ?string $subtype = null, string $title = ''): array {
+    // 1. Exact subtype match if provided
+    if ($subtype !== null && trim($subtype) !== '') {
+        $stmt = $db->prepare(
+            'SELECT co2_saved_kg, water_saved_liters, eco_points_reward
+             FROM eco_impact_benchmarks
+             WHERE category_id = ? AND subtype = ?
+             LIMIT 1'
+        );
+        $stmt->execute([$categoryId, trim($subtype)]);
+        $row = $stmt->fetch();
+        if ($row) {
+            return [
+                'co2_saved_kg'       => (float) $row['co2_saved_kg'],
+                'water_saved_liters' => (float) $row['water_saved_liters'],
+                'eco_points_reward'  => (int) $row['eco_points_reward'],
+            ];
+        }
+    }
+
+    // 2. Smart match for Outerwear & Denim inside Fashion category
+    if ($title !== '' && preg_match('/\b(jaket|jacket|denim|jeans|hoodie|coat|blazer|parka|outerwear|sweater|cardigan)\b/i', $title)) {
+        $stmt = $db->prepare(
+            "SELECT co2_saved_kg, water_saved_liters, eco_points_reward
+             FROM eco_impact_benchmarks
+             WHERE category_id = ? AND subtype = 'Outerwear & Denim'
+             LIMIT 1"
+        );
+        $stmt->execute([$categoryId]);
+        $row = $stmt->fetch();
+        if ($row) {
+            return [
+                'co2_saved_kg'       => (float) $row['co2_saved_kg'],
+                'water_saved_liters' => (float) $row['water_saved_liters'],
+                'eco_points_reward'  => (int) $row['eco_points_reward'],
+            ];
+        }
+    }
+
+    // 3. Category General benchmark
+    $stmt = $db->prepare(
+        "SELECT co2_saved_kg, water_saved_liters, eco_points_reward
+         FROM eco_impact_benchmarks
+         WHERE category_id = ? AND subtype = 'General'
+         LIMIT 1"
+    );
+    $stmt->execute([$categoryId]);
+    $row = $stmt->fetch();
+    if ($row) {
+        return [
+            'co2_saved_kg'       => (float) $row['co2_saved_kg'],
+            'water_saved_liters' => (float) $row['water_saved_liters'],
+            'eco_points_reward'  => (int) $row['eco_points_reward'],
+        ];
+    }
+
+    // 4. Safe fallback
+    return [
+        'co2_saved_kg'       => 3.00,
+        'water_saved_liters' => 450.00,
+        'eco_points_reward'  => 40,
+    ];
+}
+
+/**
+ * Returns the currently logged-in user row from PostgreSQL (authoritative role & wallet).
+ */
+function getCurrentUser(PDO $db): ?array {
+    if (!isset($_SESSION['user_id'])) {
+        return null;
+    }
+
+    $stmt = $db->prepare(
+        'SELECT id, name, email, role, wallet_balance,
+                eco_co2_saved_kg, eco_water_saved_liters, eco_points, eco_level
+         FROM users
+         WHERE id = ?
+         LIMIT 1'
+    );
+    $stmt->execute([(int) $_SESSION['user_id']]);
+    $user = $stmt->fetch();
+    if (!$user) {
+        return null;
+    }
+
+    $_SESSION['user_name'] = $user['name'];
+    $_SESSION['user_role'] = $user['role'];
+
+    return $user;
+}
+
+/**
+ * Enforces that the current session belongs to an admin_qc user.
+ */
+function requireAdminQc(PDO $db, bool $jsonResponse = false): array {
+    $user = getCurrentUser($db);
+
+    if (!$user) {
+        if ($jsonResponse) {
+            http_response_code(401);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => false, 'message' => 'Silakan masuk terlebih dahulu.']);
+            exit;
+        }
+        header('Location: /login.php');
+        exit;
+    }
+
+    if ($user['role'] !== 'admin_qc') {
+        if ($jsonResponse) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak. Fitur ini khusus Admin QC.']);
+            exit;
+        }
+        $_SESSION['flash'] = ['type' => 'error', 'message' => 'Akses ditolak. Halaman ini khusus Admin QC.'];
+        header('Location: /');
+        exit;
+    }
+
+    return $user;
+}
+
+/**
+ * Display labels and CSS classes for consignment & inbound statuses.
+ */
+function getConsignmentStatusMeta(string $status): array {
+    return match ($status) {
+        'PENDING_INBOUND' => ['label' => 'Menunggu Inbound', 'class' => 'status-pending'],
+        'IN_QC'           => ['label' => 'Proses QC Hub',    'class' => 'status-packed'],
+        'LISTED'          => ['label' => 'Tayang (Listed)',  'class' => 'status-delivered'],
+        'SOLD'            => ['label' => 'Terjual',          'class' => 'status-paid'],
+        'REJECTED'        => ['label' => 'Ditolak QC',       'class' => 'status-cancelled'],
+        default           => ['label' => $status,            'class' => 'status-pending'],
+    };
+}
+
+function getInboundStatusMeta(string $status): array {
+    return match ($status) {
+        'IN_TRANSIT'      => ['label' => 'Dalam Pengiriman', 'class' => 'status-pending'],
+        'RECEIVED_AT_HUB' => ['label' => 'Diterima di Hub',  'class' => 'status-packed'],
+        'QC_DONE'         => ['label' => 'QC Selesai',       'class' => 'status-delivered'],
+        'RETURNED'        => ['label' => 'Dikembalikan',     'class' => 'status-cancelled'],
+        default           => ['label' => $status,            'class' => 'status-pending'],
+    };
+}

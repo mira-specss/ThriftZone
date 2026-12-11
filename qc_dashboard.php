@@ -1,0 +1,752 @@
+<?php
+/**
+ * qc_dashboard.php – Admin QC Warehouse Dashboard.
+ * Accessible ONLY to users with role = 'admin_qc'.
+ * Features:
+ *   - Inbound package reception (PENDING_INBOUND -> IN_QC)
+ *   - Official Condition Grading (0..25 x 4 -> auto total_score & Grade S/A/B/C)
+ *   - Actual physical measurement input (width & length in cm)
+ *   - Interactive Defect Pinpointing directly on product photo (coord_x%, coord_y%)
+ *   - Approve & Publish (LISTED) or Reject (REJECTED)
+ */
+
+session_start();
+require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/v2_helpers.php';
+
+try {
+    $db    = getDB();
+    $admin = requireAdminQc($db, false);
+} catch (PDOException $e) {
+    http_response_code(500);
+    die('Database tidak tersedia.');
+}
+
+$pageTitle = 'QC Warehouse Hub';
+
+// Active queue filter tab
+$tab = $_GET['tab'] ?? 'queue';
+$validTabs = ['queue', 'pending', 'in_qc', 'listed', 'rejected'];
+if (!in_array($tab, $validTabs, true)) {
+    $tab = 'queue';
+}
+
+// KPI counts across consignment_status
+$kpi = [
+    'PENDING_INBOUND' => 0,
+    'IN_QC'           => 0,
+    'LISTED'          => 0,
+    'REJECTED'        => 0,
+];
+try {
+    $kStmt = $db->query('SELECT consignment_status, COUNT(*) AS cnt FROM items GROUP BY consignment_status');
+    foreach ($kStmt->fetchAll() as $r) {
+        if (isset($kpi[$r['consignment_status']])) {
+            $kpi[$r['consignment_status']] = (int) $r['cnt'];
+        }
+    }
+} catch (PDOException $e) {}
+
+// Load items for current tab
+$whereClause = match ($tab) {
+    'pending'  => "i.consignment_status = 'PENDING_INBOUND'",
+    'in_qc'    => "i.consignment_status = 'IN_QC'",
+    'listed'   => "i.consignment_status = 'LISTED'",
+    'rejected' => "i.consignment_status = 'REJECTED'",
+    default    => "i.consignment_status IN ('PENDING_INBOUND', 'IN_QC')",
+};
+
+$queueStmt = $db->query(
+    "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count, i.size, i.target,
+            i.\"condition\", i.description, i.consignment_status, i.is_sold, i.created_at,
+            c.name AS category_name, i.subtype,
+            u.name AS seller_name, u.email AS seller_email,
+            ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
+            ci.received_at, ci.warehouse_notes,
+            g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
+            g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm, g.qc_summary
+     FROM items i
+     JOIN categories c ON c.id = i.category_id
+     JOIN users u ON u.id = i.user_id
+     LEFT JOIN consignment_inbounds ci ON ci.item_id = i.id
+     LEFT JOIN item_qc_gradings g ON g.item_id = i.id
+     WHERE {$whereClause}
+     ORDER BY
+        CASE i.consignment_status
+            WHEN 'IN_QC' THEN 1
+            WHEN 'PENDING_INBOUND' THEN 2
+            ELSE 3
+        END,
+        i.created_at DESC
+     LIMIT 60"
+);
+$queueItems = $queueStmt->fetchAll();
+
+// Determine selected item to inspect
+$inspectId    = isset($_GET['inspect']) ? (int) $_GET['inspect'] : 0;
+$selectedItem = null;
+
+if ($inspectId > 0) {
+    foreach ($queueItems as $qi) {
+        if ((int) $qi['id'] === $inspectId) {
+            $selectedItem = $qi;
+            break;
+        }
+    }
+    // If not in current tab, fetch directly so direct links work
+    if (!$selectedItem) {
+        $oneStmt = $db->prepare(
+            'SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count, i.size, i.target,
+                    i."condition", i.description, i.consignment_status, i.is_sold, i.created_at,
+                    c.name AS category_name, i.subtype,
+                    u.name AS seller_name, u.email AS seller_email,
+                    ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
+                    ci.received_at, ci.warehouse_notes,
+                    g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
+                    g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm, g.qc_summary
+             FROM items i
+             JOIN categories c ON c.id = i.category_id
+             JOIN users u ON u.id = i.user_id
+             LEFT JOIN consignment_inbounds ci ON ci.item_id = i.id
+             LEFT JOIN item_qc_gradings g ON g.item_id = i.id
+             WHERE i.id = ?
+             LIMIT 1'
+        );
+        $oneStmt->execute([$inspectId]);
+        $selectedItem = $oneStmt->fetch() ?: null;
+    }
+} elseif (!empty($queueItems)) {
+    $selectedItem = $queueItems[0];
+}
+
+// Fetch existing defect pins for selected item
+$existingPins = [];
+if ($selectedItem) {
+    $pinStmt = $db->prepare(
+        'SELECT id, coord_x, coord_y, defect_type, severity, description
+         FROM item_defect_pins
+         WHERE item_id = ?
+         ORDER BY id ASC'
+    );
+    $pinStmt->execute([(int) $selectedItem['id']]);
+    $existingPins = $pinStmt->fetchAll();
+}
+
+include __DIR__ . '/includes/header.php';
+?>
+
+<main>
+<div class="container page-wrap">
+
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
+        <div>
+            <h1 class="section-title mb-0" style="margin-bottom:4px;">
+                <i class="bi bi-shield-check" style="color:var(--color-teal)"></i>
+                Admin QC Warehouse Hub
+            </h1>
+            <p class="text-muted" style="font-size:13px;">
+                Inspektor aktif: <strong><?= htmlspecialchars($admin['name']) ?></strong> (<code><?= htmlspecialchars($admin['email']) ?></code>)
+            </p>
+        </div>
+        <a href="/sell.php" class="btn btn-secondary btn-sm">
+            <i class="bi bi-plus-circle"></i> Simulasi Input Inbound
+        </a>
+    </div>
+
+    <!-- KPI Summary Strip -->
+    <div class="qc-kpi-grid mb-3">
+        <a href="/qc_dashboard.php?tab=pending" class="qc-kpi-card <?= $tab === 'pending' ? 'active' : '' ?>">
+            <span class="qc-kpi-label">Menunggu Inbound</span>
+            <span class="qc-kpi-val" style="color:var(--color-amber);"><?= $kpi['PENDING_INBOUND'] ?></span>
+        </a>
+        <a href="/qc_dashboard.php?tab=in_qc" class="qc-kpi-card <?= $tab === 'in_qc' ? 'active' : '' ?>">
+            <span class="qc-kpi-label">Sedang Inspeksi QC</span>
+            <span class="qc-kpi-val" style="color:#6d28d9;"><?= $kpi['IN_QC'] ?></span>
+        </a>
+        <a href="/qc_dashboard.php?tab=listed" class="qc-kpi-card <?= $tab === 'listed' ? 'active' : '' ?>">
+            <span class="qc-kpi-label">Tayang di Katalog</span>
+            <span class="qc-kpi-val" style="color:var(--color-teal);"><?= $kpi['LISTED'] ?></span>
+        </a>
+        <a href="/qc_dashboard.php?tab=rejected" class="qc-kpi-card <?= $tab === 'rejected' ? 'active' : '' ?>">
+            <span class="qc-kpi-label">Ditolak QC</span>
+            <span class="qc-kpi-val" style="color:var(--color-danger);"><?= $kpi['REJECTED'] ?></span>
+        </a>
+    </div>
+
+    <!-- Filter Tabs -->
+    <div class="qc-tabs mb-3">
+        <a href="/qc_dashboard.php?tab=queue" class="qc-tab <?= $tab === 'queue' ? 'active' : '' ?>">
+            <i class="bi bi-inbox-fill"></i> Antrean Aktif (<?= $kpi['PENDING_INBOUND'] + $kpi['IN_QC'] ?>)
+        </a>
+        <a href="/qc_dashboard.php?tab=pending" class="qc-tab <?= $tab === 'pending' ? 'active' : '' ?>">
+            Menunggu Inbound (<?= $kpi['PENDING_INBOUND'] ?>)
+        </a>
+        <a href="/qc_dashboard.php?tab=in_qc" class="qc-tab <?= $tab === 'in_qc' ? 'active' : '' ?>">
+            Inspeksi QC (<?= $kpi['IN_QC'] ?>)
+        </a>
+        <a href="/qc_dashboard.php?tab=listed" class="qc-tab <?= $tab === 'listed' ? 'active' : '' ?>">
+            Sudah Listed (<?= $kpi['LISTED'] ?>)
+        </a>
+        <a href="/qc_dashboard.php?tab=rejected" class="qc-tab <?= $tab === 'rejected' ? 'active' : '' ?>">
+            Ditolak (<?= $kpi['REJECTED'] ?>)
+        </a>
+    </div>
+
+    <!-- Main 2-column QC Workspace -->
+    <div class="qc-workspace">
+
+        <!-- Left: Queue List -->
+        <aside class="qc-queue-panel">
+            <h3 style="font-size:15px;font-weight:700;margin-bottom:12px;">
+                Daftar Barang (<?= count($queueItems) ?>)
+            </h3>
+
+            <?php if (empty($queueItems)): ?>
+                <div class="empty-state" style="padding:30px 12px;">
+                    <i class="bi bi-check2-circle"></i>
+                    <h3>Antrean kosong</h3>
+                    <p style="font-size:13px;">Tidak ada barang pada tab ini.</p>
+                </div>
+            <?php else: ?>
+                <div class="qc-queue-list">
+                    <?php foreach ($queueItems as $qi): ?>
+                        <?php
+                            $cMeta    = getConsignmentStatusMeta($qi['consignment_status']);
+                            $isActive = ($selectedItem && (int) $selectedItem['id'] === (int) $qi['id']);
+                        ?>
+                        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;inspect=<?= $qi['id'] ?>"
+                           class="qc-queue-item <?= $isActive ? 'active' : '' ?>">
+                            <img
+                                src="/<?= htmlspecialchars($qi['photo']) ?>"
+                                alt="<?= htmlspecialchars($qi['title']) ?>"
+                                class="qc-queue-thumb"
+                                onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';"
+                            >
+                            <div style="flex:1;min-width:0;">
+                                <div class="qc-queue-title"><?= htmlspecialchars($qi['title']) ?></div>
+                                <div style="font-size:11px;color:var(--color-gray);">
+                                    <code><?= htmlspecialchars($qi['asset_uid']) ?></code>
+                                    <?php if (!empty($qi['is_rethrift'])): ?>
+                                        <span class="badge-rethrift">Re-Thrift C<?= (int) $qi['cycle_count'] ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
+                                    <span class="order-status <?= $cMeta['class'] ?>" style="font-size:10px;padding:2px 8px;">
+                                        <?= htmlspecialchars($cMeta['label']) ?>
+                                    </span>
+                                    <?php if (!empty($qi['assigned_grade'])): ?>
+                                        <?php $gm = getGradeMeta($qi['assigned_grade']); ?>
+                                        <span class="grade-pill <?= $gm['class'] ?>" style="font-size:10px;padding:2px 7px;">
+                                            <?= htmlspecialchars($gm['short']) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </aside>
+
+        <!-- Right: Inspection & Defect Pinpointing Panel -->
+        <section class="qc-inspector-panel">
+            <?php if (!$selectedItem): ?>
+                <div class="empty-state">
+                    <i class="bi bi-clipboard-check"></i>
+                    <h3>Pilih barang untuk diinspeksi</h3>
+                    <p>Klik salah satu barang dari antrean di sebelah kiri untuk menerima paket, mengisi Official Grading, atau menandai titik cacat.</p>
+                </div>
+            <?php else: ?>
+                <?php
+                    $selMeta    = getConsignmentStatusMeta($selectedItem['consignment_status']);
+                    $selInbMeta = $selectedItem['inbound_status'] ? getInboundStatusMeta($selectedItem['inbound_status']) : null;
+                    $defColor   = $selectedItem['color_score']            !== null ? (int) $selectedItem['color_score']            : 22;
+                    $defStitch  = $selectedItem['stitching_score']        !== null ? (int) $selectedItem['stitching_score']        : 22;
+                    $defStain   = $selectedItem['stain_score']            !== null ? (int) $selectedItem['stain_score']            : 21;
+                    $defTag     = $selectedItem['tag_completeness_score'] !== null ? (int) $selectedItem['tag_completeness_score'] : 20;
+                    $defWidth   = $selectedItem['actual_width_cm']        !== null ? (float) $selectedItem['actual_width_cm']      : 52.0;
+                    $defLength  = $selectedItem['actual_length_cm']       !== null ? (float) $selectedItem['actual_length_cm']     : 70.0;
+                    $isSold     = ($selectedItem['consignment_status'] === 'SOLD' || (int) $selectedItem['is_sold'] === 1);
+                ?>
+
+                <!-- Item Inspector Header -->
+                <div class="qc-inspector-header">
+                    <div>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                            <span class="order-status <?= $selMeta['class'] ?>"><?= htmlspecialchars($selMeta['label']) ?></span>
+                            <code style="font-size:12px;background:var(--color-bg);padding:3px 8px;border-radius:4px;">
+                                <?= htmlspecialchars($selectedItem['asset_uid']) ?>
+                            </code>
+                            <span class="badge-cycle">Cycle #<?= (int) $selectedItem['cycle_count'] ?></span>
+                            <?php if (!empty($selectedItem['is_rethrift'])): ?>
+                                <span class="badge-rethrift"><i class="bi bi-recycle"></i> Re-Thrift</span>
+                            <?php endif; ?>
+                        </div>
+                        <h2 style="font-size:20px;font-weight:700;"><?= htmlspecialchars($selectedItem['title']) ?></h2>
+                        <div style="font-size:13px;color:var(--color-gray);margin-top:4px;">
+                            Seller: <strong><?= htmlspecialchars($selectedItem['seller_name']) ?></strong>
+                            &bull; <?= htmlspecialchars($selectedItem['category_name']) ?>
+                            <?= $selectedItem['subtype'] ? ' · ' . htmlspecialchars($selectedItem['subtype']) : '' ?>
+                            &bull; Harga: <strong style="color:var(--color-teal);">Rp<?= number_format($selectedItem['price'], 0, ',', '.') ?></strong>
+                        </div>
+                    </div>
+                    <a href="/item.php?id=<?= $selectedItem['id'] ?>" target="_blank" class="btn btn-secondary btn-sm">
+                        <i class="bi bi-box-arrow-up-right"></i> Preview Halaman Produk
+                    </a>
+                </div>
+
+                <!-- Inbound Ticket Bar -->
+                <?php if ($selectedItem['courier_name']): ?>
+                <div class="qc-inbound-strip">
+                    <div>
+                        <span class="text-muted" style="font-size:12px;">Tiket Inbound:</span>
+                        <strong><?= htmlspecialchars($selectedItem['courier_name']) ?></strong>
+                        &mdash; <code><?= htmlspecialchars($selectedItem['tracking_number']) ?></code>
+                        <?php if ($selInbMeta): ?>
+                            <span class="order-status <?= $selInbMeta['class'] ?>" style="font-size:10px;padding:2px 8px;margin-left:6px;">
+                                <?= htmlspecialchars($selInbMeta['label']) ?>
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($selectedItem['consignment_status'] === 'PENDING_INBOUND'): ?>
+                        <button type="button" id="receiveInboundBtn" class="btn btn-primary btn-sm"
+                                data-item-id="<?= $selectedItem['id'] ?>">
+                            <i class="bi bi-box-arrow-in-down"></i> Terima Paket di Hub (Mulai QC)
+                        </button>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+
+                <?php if ($isSold): ?>
+                    <div class="alert alert-warning">
+                        <i class="bi bi-lock-fill"></i> Barang ini sudah terjual sehingga formulir QC terkunci.
+                    </div>
+                <?php endif; ?>
+
+                <!-- 2-column: Defect Pinpointing Canvas + Grading Form -->
+                <div class="qc-form-grid">
+
+                    <!-- Left Column: Interactive Defect Pinpointing -->
+                    <div>
+                        <h3 class="qc-subhead">
+                            <i class="bi bi-crosshair" style="color:var(--color-danger)"></i>
+                            1. Defect Pinpointing (Klik Foto)
+                        </h3>
+                        <p class="text-muted" style="font-size:12px;margin-bottom:10px;">
+                            Klik titik mana saja pada foto produk untuk menandai posisi noda, jahitan lepas, atau minus minor.
+                        </p>
+
+                        <div class="defect-canvas-wrap" id="qcPhotoCanvas" title="Klik pada foto untuk menambah Defect Pin">
+                            <img
+                                src="/<?= htmlspecialchars($selectedItem['photo']) ?>"
+                                alt="<?= htmlspecialchars($selectedItem['title']) ?>"
+                                id="qcTargetImg"
+                                class="defect-canvas-img"
+                                onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';"
+                            >
+                            <div id="qcPinsOverlay" class="defect-pins-overlay"></div>
+                        </div>
+
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;margin-bottom:8px;">
+                            <strong style="font-size:13px;">Daftar Titik Cacat (<span id="pinCountLabel">0</span>)</strong>
+                            <button type="button" id="clearPinsBtn" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:12px;">
+                                <i class="bi bi-trash"></i> Hapus Semua Pin
+                            </button>
+                        </div>
+
+                        <div id="defectPinsList" class="defect-pins-editor-list"></div>
+                    </div>
+
+                    <!-- Right Column: Official Condition Grading -->
+                    <div>
+                        <h3 class="qc-subhead">
+                            <i class="bi bi-award-fill" style="color:var(--color-teal)"></i>
+                            2. Official Condition Grading &amp; Ukuran Aktual
+                        </h3>
+
+                        <!-- Live Grade Scoreboard -->
+                        <div class="qc-live-grade-box" id="liveGradeBox">
+                            <div>
+                                <div style="font-size:12px;color:var(--color-gray);">Total Skor QC</div>
+                                <div style="font-size:28px;font-weight:700;line-height:1.1;">
+                                    <span id="liveTotalScore">0</span><span style="font-size:15px;color:var(--color-gray);">/100</span>
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <div style="font-size:12px;color:var(--color-gray);margin-bottom:4px;">Grade Otomatis</div>
+                                <span id="liveGradeBadge" class="grade-pill badge-grade-a" style="font-size:14px;padding:6px 14px;">Grade A</span>
+                            </div>
+                        </div>
+
+                        <form id="qcGradingForm" data-item-id="<?= $selectedItem['id'] ?>">
+                            <div class="qc-slider-group">
+                                <label>
+                                    <span>Ketajaman Warna (0–25)</span>
+                                    <strong id="valColor"><?= $defColor ?></strong>
+                                </label>
+                                <input type="range" id="color_score" min="0" max="25" value="<?= $defColor ?>" class="qc-range">
+                            </div>
+
+                            <div class="qc-slider-group">
+                                <label>
+                                    <span>Kerapian Jahitan &amp; Struktur (0–25)</span>
+                                    <strong id="valStitch"><?= $defStitch ?></strong>
+                                </label>
+                                <input type="range" id="stitching_score" min="0" max="25" value="<?= $defStitch ?>" class="qc-range">
+                            </div>
+
+                            <div class="qc-slider-group">
+                                <label>
+                                    <span>Kebersihan / Bebas Noda (0–25)</span>
+                                    <strong id="valStain"><?= $defStain ?></strong>
+                                </label>
+                                <input type="range" id="stain_score" min="0" max="25" value="<?= $defStain ?>" class="qc-range">
+                            </div>
+
+                            <div class="qc-slider-group">
+                                <label>
+                                    <span>Kelengkapan Tag / Label / Aksesori (0–25)</span>
+                                    <strong id="valTag"><?= $defTag ?></strong>
+                                </label>
+                                <input type="range" id="tag_completeness_score" min="0" max="25" value="<?= $defTag ?>" class="qc-range">
+                            </div>
+
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;">
+                                <div class="form-group mb-1">
+                                    <label class="form-label" for="actual_width_cm">Lebar Aktual (cm)</label>
+                                    <input type="number" step="0.5" min="1" max="999.9" id="actual_width_cm"
+                                           class="form-control" value="<?= htmlspecialchars((string) $defWidth) ?>" required>
+                                </div>
+                                <div class="form-group mb-1">
+                                    <label class="form-label" for="actual_length_cm">Panjang Aktual (cm)</label>
+                                    <input type="number" step="0.5" min="1" max="999.9" id="actual_length_cm"
+                                           class="form-control" value="<?= htmlspecialchars((string) $defLength) ?>" required>
+                                </div>
+                            </div>
+
+                            <div class="form-group mt-1">
+                                <label class="form-label" for="qc_summary">Ringkasan Laporan QC (Tampil ke Pembeli)</label>
+                                <textarea id="qc_summary" class="form-control" rows="3"
+                                          placeholder="Contoh: Sudah di-steam steril, warna masih pekat, ukuran LD aktual 54cm."><?= htmlspecialchars($selectedItem['qc_summary'] ?? '') ?></textarea>
+                            </div>
+
+                            <button type="submit" id="approveQcBtn" class="btn btn-primary" style="width:100%;" <?= $isSold ? 'disabled' : '' ?>>
+                                <i class="bi bi-patch-check-fill"></i> Setujui &amp; Publikasikan ke Katalog (LISTED)
+                            </button>
+                        </form>
+
+                        <!-- Reject Box -->
+                        <?php if (!$isSold): ?>
+                        <div class="qc-reject-box">
+                            <label class="form-label" for="rejectReason" style="color:#991b1b;">
+                                <i class="bi bi-exclamation-octagon"></i> Tolak Barang (Tidak Lolos QC)
+                            </label>
+                            <div style="display:flex;gap:8px;margin-top:6px;">
+                                <input type="text" id="rejectReason" class="form-control"
+                                       placeholder="Alasan penolakan (min. 5 karakter)…"
+                                       value="<?= htmlspecialchars($selectedItem['warehouse_notes'] ?? '') ?>">
+                                <button type="button" id="rejectQcBtn" class="btn btn-danger btn-sm"
+                                        data-item-id="<?= $selectedItem['id'] ?>">
+                                    Tolak
+                                </button>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+
+                </div><!-- /qc-form-grid -->
+            <?php endif; ?>
+        </section>
+
+    </div><!-- /qc-workspace -->
+
+</div>
+</main>
+
+<?php if ($selectedItem): ?>
+<script>
+(function () {
+    const itemId = <?= (int) $selectedItem['id'] ?>;
+    const defectTypes = [
+        'Noda',
+        'Jahitan Lepas',
+        'Warna Pudar',
+        'Lubang Kecil',
+        'Pilling / Berbulu',
+        'Goresan / Lecet',
+        'Resleting / Kancing',
+        'Lainnya'
+    ];
+
+    // Pre-load existing pins from DB
+    let pins = <?= json_encode(array_map(fn($p) => [
+        'coord_x'     => (float) $p['coord_x'],
+        'coord_y'     => (float) $p['coord_y'],
+        'defect_type' => $p['defect_type'],
+        'severity'    => $p['severity'],
+        'description' => $p['description'],
+    ], $existingPins), JSON_UNESCAPED_UNICODE) ?>;
+
+    const canvasWrap  = document.getElementById('qcPhotoCanvas');
+    const pinsOverlay = document.getElementById('qcPinsOverlay');
+    const pinsList    = document.getElementById('defectPinsList');
+    const pinCountEl  = document.getElementById('pinCountLabel');
+
+    // ── Live Grade Calculation ──────────────────────────────
+    const sliders = [
+        { el: document.getElementById('color_score'),            out: document.getElementById('valColor') },
+        { el: document.getElementById('stitching_score'),        out: document.getElementById('valStitch') },
+        { el: document.getElementById('stain_score'),            out: document.getElementById('valStain') },
+        { el: document.getElementById('tag_completeness_score'), out: document.getElementById('valTag') },
+    ];
+    const totalEl = document.getElementById('liveTotalScore');
+    const badgeEl = document.getElementById('liveGradeBadge');
+
+    function computeGrade(total) {
+        if (total >= 90) return { code: 'S', label: 'Grade S · Mint',      cls: 'badge-grade-s' };
+        if (total >= 75) return { code: 'A', label: 'Grade A · Excellent', cls: 'badge-grade-a' };
+        if (total >= 60) return { code: 'B', label: 'Grade B · Good',      cls: 'badge-grade-b' };
+        return                  { code: 'C', label: 'Grade C · Fair',      cls: 'badge-grade-c' };
+    }
+
+    function updateGradePreview() {
+        let total = 0;
+        sliders.forEach(s => {
+            const v = parseInt(s.el.value, 10) || 0;
+            s.out.textContent = v;
+            total += v;
+        });
+        totalEl.textContent = total;
+        const g = computeGrade(total);
+        badgeEl.textContent = g.label;
+        badgeEl.className = 'grade-pill ' + g.cls;
+        badgeEl.style.fontSize = '14px';
+        badgeEl.style.padding = '6px 14px';
+    }
+
+    sliders.forEach(s => s.el.addEventListener('input', updateGradePreview));
+    updateGradePreview();
+
+    // ── Render Defect Pins (Overlay + Editable List) ────────
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderPins() {
+        pinCountEl.textContent = pins.length;
+        pinsOverlay.innerHTML = '';
+        pinsList.innerHTML = '';
+
+        if (pins.length === 0) {
+            pinsList.innerHTML = '<div class="text-muted" style="font-size:12px;padding:10px;background:var(--color-bg);border-radius:8px;">Belum ada titik cacat ditandai (barang mulus / klik foto untuk menambahkan).</div>';
+            return;
+        }
+
+        pins.forEach((pin, idx) => {
+            // Marker on image
+            const dot = document.createElement('span');
+            dot.className = 'defect-pin-marker ' + (pin.severity === 'Moderate' ? 'pin-moderate' : 'pin-minor');
+            dot.style.left = pin.coord_x + '%';
+            dot.style.top  = pin.coord_y + '%';
+            dot.textContent = idx + 1;
+            dot.title = `#${idx + 1}: ${pin.defect_type} (${pin.severity})`;
+            pinsOverlay.appendChild(dot);
+
+            // Editor card
+            const card = document.createElement('div');
+            card.className = 'defect-pin-editor-row';
+
+            const typeOptions = defectTypes.map(t =>
+                `<option value="${escapeHtml(t)}" ${pin.defect_type === t ? 'selected' : ''}>${escapeHtml(t)}</option>`
+            ).join('');
+
+            card.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <strong style="font-size:12px;">
+                        <span class="pin-index-badge ${pin.severity === 'Moderate' ? 'pin-moderate' : 'pin-minor'}">${idx + 1}</span>
+                        Koordinat (${pin.coord_x.toFixed(1)}%, ${pin.coord_y.toFixed(1)}%)
+                    </strong>
+                    <button type="button" class="btn-remove-pin" data-idx="${idx}" title="Hapus pin">&times;</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+                    <select class="form-control pin-type-input" data-idx="${idx}" style="padding:6px 8px;font-size:12px;">
+                        ${typeOptions}
+                    </select>
+                    <select class="form-control pin-sev-input" data-idx="${idx}" style="padding:6px 8px;font-size:12px;">
+                        <option value="Minor" ${pin.severity === 'Minor' ? 'selected' : ''}>Minor</option>
+                        <option value="Moderate" ${pin.severity === 'Moderate' ? 'selected' : ''}>Moderate</option>
+                    </select>
+                </div>
+                <input type="text" class="form-control pin-desc-input" data-idx="${idx}"
+                       style="padding:6px 10px;font-size:12px;"
+                       placeholder="Deskripsi singkat cacat di titik ini…"
+                       value="${escapeHtml(pin.description)}" maxlength="255">
+            `;
+            pinsList.appendChild(card);
+        });
+    }
+
+    // Click on image to add a defect pin
+    canvasWrap.addEventListener('click', function (e) {
+        if (e.target.closest('.defect-pin-marker')) return;
+        const rect = canvasWrap.getBoundingClientRect();
+        const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        pins.push({
+            coord_x: Math.round(x * 100) / 100,
+            coord_y: Math.round(y * 100) / 100,
+            defect_type: 'Noda',
+            severity: 'Minor',
+            description: 'Tanda pakai minor pada area ini'
+        });
+        renderPins();
+    });
+
+    // Pin list input & remove handlers
+    pinsList.addEventListener('input', function (e) {
+        const idx = parseInt(e.target.dataset.idx, 10);
+        if (isNaN(idx) || !pins[idx]) return;
+        if (e.target.classList.contains('pin-desc-input')) {
+            pins[idx].description = e.target.value;
+        }
+    });
+
+    pinsList.addEventListener('change', function (e) {
+        const idx = parseInt(e.target.dataset.idx, 10);
+        if (isNaN(idx) || !pins[idx]) return;
+        if (e.target.classList.contains('pin-type-input')) {
+            pins[idx].defect_type = e.target.value;
+        } else if (e.target.classList.contains('pin-sev-input')) {
+            pins[idx].severity = e.target.value;
+            renderPins();
+        }
+    });
+
+    pinsList.addEventListener('click', function (e) {
+        const btn = e.target.closest('.btn-remove-pin');
+        if (!btn) return;
+        const idx = parseInt(btn.dataset.idx, 10);
+        pins.splice(idx, 1);
+        renderPins();
+    });
+
+    document.getElementById('clearPinsBtn')?.addEventListener('click', function () {
+        pins = [];
+        renderPins();
+    });
+
+    renderPins();
+
+    // ── Receive Inbound Button ──────────────────────────────
+    const receiveBtn = document.getElementById('receiveInboundBtn');
+    if (receiveBtn) {
+        receiveBtn.addEventListener('click', async function () {
+            receiveBtn.disabled = true;
+            try {
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'receive', item_id: itemId })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(data.message);
+                    setTimeout(() => location.reload(), 700);
+                } else {
+                    showToast(data.message || 'Gagal menerima paket.', 'error');
+                    receiveBtn.disabled = false;
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                receiveBtn.disabled = false;
+            }
+        });
+    }
+
+    // ── Approve & Publish QC Form ───────────────────────────
+    const qcForm = document.getElementById('qcGradingForm');
+    if (qcForm) {
+        qcForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const submitBtn = document.getElementById('approveQcBtn');
+            submitBtn.disabled = true;
+
+            const payload = {
+                action: 'approve',
+                item_id: itemId,
+                color_score: parseInt(document.getElementById('color_score').value, 10),
+                stitching_score: parseInt(document.getElementById('stitching_score').value, 10),
+                stain_score: parseInt(document.getElementById('stain_score').value, 10),
+                tag_completeness_score: parseInt(document.getElementById('tag_completeness_score').value, 10),
+                actual_width_cm: parseFloat(document.getElementById('actual_width_cm').value),
+                actual_length_cm: parseFloat(document.getElementById('actual_length_cm').value),
+                qc_summary: document.getElementById('qc_summary').value.trim(),
+                defect_pins: pins
+            };
+
+            try {
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(data.message);
+                    setTimeout(() => {
+                        window.location.href = '/qc_dashboard.php?tab=listed&inspect=' + itemId;
+                    }, 900);
+                } else {
+                    showToast(data.message || 'Gagal menyimpan QC.', 'error');
+                    submitBtn.disabled = false;
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                submitBtn.disabled = false;
+            }
+        });
+    }
+
+    // ── Reject Item Button ──────────────────────────────────
+    const rejectBtn = document.getElementById('rejectQcBtn');
+    if (rejectBtn) {
+        rejectBtn.addEventListener('click', async function () {
+            const reason = document.getElementById('rejectReason')?.value.trim() || '';
+            if (reason.length < 5) {
+                showToast('Isi alasan penolakan minimal 5 karakter.', 'error');
+                return;
+            }
+            if (!confirm('Yakin menolak barang ini dan menandainya untuk dikembalikan ke Seller?')) return;
+
+            rejectBtn.disabled = true;
+            try {
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'reject', item_id: itemId, warehouse_notes: reason })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(data.message);
+                    setTimeout(() => {
+                        window.location.href = '/qc_dashboard.php?tab=rejected&inspect=' + itemId;
+                    }, 800);
+                } else {
+                    showToast(data.message || 'Gagal menolak barang.', 'error');
+                    rejectBtn.disabled = false;
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                rejectBtn.disabled = false;
+            }
+        });
+    }
+})();
+</script>
+<?php endif; ?>
+
+<?php include __DIR__ . '/includes/footer.php'; ?>

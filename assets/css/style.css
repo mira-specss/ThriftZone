@@ -1531,3 +1531,922 @@ body.no-scroll {
     background: #fee2e2;
     text-decoration: none;
 }
+
+
+/* =============================================================
+   V2 STYLES – Managed Consignment, QC Grading, Defect Pins,
+   Eco-Packaging, Eco-Impact Meter & Digital Wardrobe
+   ============================================================= */
+
+/* ── Header QC Hub highlight ── */
+.nav-qc-link {
+    background: rgba(13, 148, 136, .22);
+    border: 1px solid rgba(204, 251, 241, .3);
+}
+
+.nav-qc-link:hover {
+    background: rgba(13, 148, 136, .4);
+}
+
+/* ── Item Card Image Wrapper & Floating Badges ── */
+.item-card-img-wrap {
+    position: relative;
+    overflow: hidden;
+}
+
+.card-grade-float {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 50px;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+}
+
+.card-cycle-float {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(15, 42, 67, .88);
+    color: #ccfbf1;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 50px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+/* ── Official Grade Pills (S / A / B / C) ── */
+.grade-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 50px;
+    text-transform: uppercase;
+    letter-spacing: .3px;
+}
+
+.badge-grade-s {
+    background: linear-gradient(135deg, #0f766e, #0d9488);
+    color: #fff;
+}
+
+.badge-grade-a {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.badge-grade-b {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.badge-grade-c {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.badge-cycle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 50px;
+    background: #e0f2fe;
+    color: #0369a1;
+}
+
+.badge-rethrift {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 50px;
+    background: #dcfce7;
+    color: #166534;
+    text-transform: uppercase;
+}
+
+/* ── Sell Page: Consignment Steps & Inbound Box ── */
+.consignment-steps-card {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: 24px 28px;
+}
+
+.consignment-steps-header h2 {
+    font-size: 19px;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.consignment-steps-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 16px;
+}
+
+.step-box {
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.step-num {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--color-teal);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+}
+
+.step-box strong {
+    font-size: 13px;
+    color: var(--color-navy);
+}
+
+.step-box small {
+    font-size: 12px;
+    color: var(--color-gray);
+    line-height: 1.45;
+}
+
+.inbound-box {
+    background: #f0fdfa;
+    border: 1.5px dashed #5eead4;
+    border-radius: var(--radius-md);
+    padding: 18px;
+    margin-top: 8px;
+}
+
+.inbound-box h4 {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    color: var(--color-navy);
+}
+
+/* ── Admin QC Dashboard ── */
+.qc-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+}
+
+.qc-kpi-card {
+    background: var(--color-card);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 2px solid transparent;
+    text-decoration: none;
+    color: inherit;
+    transition: border-color .2s, transform .15s;
+}
+
+.qc-kpi-card:hover,
+.qc-kpi-card.active {
+    border-color: var(--color-teal);
+    transform: translateY(-2px);
+    text-decoration: none;
+}
+
+.qc-kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-gray);
+}
+
+.qc-kpi-val {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.qc-tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.qc-tab {
+    padding: 8px 16px;
+    border-radius: 50px;
+    background: var(--color-card);
+    border: 1.5px solid var(--color-border);
+    color: var(--color-gray);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all .2s;
+}
+
+.qc-tab:hover,
+.qc-tab.active {
+    background: var(--color-navy);
+    border-color: var(--color-navy);
+    color: #fff;
+    text-decoration: none;
+}
+
+.qc-workspace {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 22px;
+    align-items: start;
+}
+
+.qc-queue-panel,
+.qc-inspector-panel {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: 20px;
+}
+
+.qc-queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 760px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.qc-queue-item {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--radius-md);
+    border: 1.5px solid var(--color-border);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color .2s, background .2s;
+}
+
+.qc-queue-item:hover {
+    border-color: var(--color-teal);
+    background: var(--color-bg);
+    text-decoration: none;
+}
+
+.qc-queue-item.active {
+    border-color: var(--color-teal);
+    background: #f0fdfa;
+}
+
+.qc-queue-thumb {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+}
+
+.qc-queue-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-navy);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.qc-inspector-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: 14px;
+}
+
+.qc-inbound-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+    margin-bottom: 18px;
+    font-size: 13px;
+}
+
+.qc-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+}
+
+.qc-subhead {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.qc-live-grade-box {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--color-bg);
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+    margin-bottom: 14px;
+}
+
+.qc-slider-group {
+    margin-bottom: 12px;
+}
+
+.qc-slider-group label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    margin-bottom: 4px;
+}
+
+.qc-range {
+    width: 100%;
+    accent-color: var(--color-teal);
+    cursor: pointer;
+}
+
+.qc-reject-box {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px dashed #fca5a5;
+}
+
+/* ── Interactive Defect Pinpointing (Editor & Public Viewer) ── */
+.defect-canvas-wrap,
+.defect-viewer-wrap {
+    position: relative;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--color-bg);
+    box-shadow: var(--shadow-md);
+}
+
+.defect-canvas-wrap {
+    cursor: crosshair;
+    user-select: none;
+}
+
+.defect-canvas-img {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    display: block;
+}
+
+.defect-pins-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.defect-pin-marker {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2.5px solid #fff;
+    color: #fff;
+    font-family: var(--font-main);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .35);
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform .15s ease, box-shadow .15s ease;
+    z-index: 5;
+}
+
+.defect-pin-marker:hover,
+.defect-pin-marker.is-selected {
+    transform: translate(-50%, -50%) scale(1.22);
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, .65), 0 4px 12px rgba(0, 0, 0, .4);
+    z-index: 10;
+}
+
+.pin-minor {
+    background: var(--color-amber);
+}
+
+.pin-moderate {
+    background: var(--color-danger);
+}
+
+.pin-index-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.defect-pins-editor-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 300px;
+    overflow-y: auto;
+}
+
+.defect-pin-editor-row {
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 10px;
+}
+
+.btn-remove-pin {
+    background: #fee2e2;
+    color: #991b1b;
+    border: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.defect-popover {
+    position: absolute;
+    transform: translate(-50%, 0);
+    background: var(--color-card);
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    padding: 10px 14px;
+    width: 230px;
+    max-width: 85%;
+    z-index: 20;
+}
+
+.defect-popover[hidden] {
+    display: none;
+}
+
+.defect-legend-card {
+    background: var(--color-card);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+    padding: 16px;
+}
+
+.defect-legend-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.defect-legend-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    background: var(--color-bg);
+    border: 1.5px solid transparent;
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    cursor: pointer;
+    font-family: var(--font-main);
+    transition: border-color .15s, background .15s;
+}
+
+.defect-legend-item:hover,
+.defect-legend-item.is-selected {
+    border-color: var(--color-teal);
+    background: #f0fdfa;
+}
+
+/* ── Item Detail: Passport, Official QC Report & Eco Preview ── */
+.passport-meta-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--color-gray);
+    background: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+}
+
+.qc-report-card {
+    background: var(--color-card);
+    border: 1.5px solid #99f6e4;
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+}
+
+.qc-report-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.qc-score-circle {
+    background: var(--color-navy);
+    color: #fff;
+    border-radius: var(--radius-md);
+    padding: 8px 14px;
+    text-align: center;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.qc-score-circle span {
+    font-size: 22px;
+    color: var(--color-teal-light);
+}
+
+.qc-score-circle small {
+    font-size: 11px;
+    opacity: .75;
+}
+
+.qc-bars-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 16px;
+}
+
+.qc-bar-track {
+    height: 7px;
+    background: var(--color-border);
+    border-radius: 50px;
+    overflow: hidden;
+}
+
+.qc-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--color-teal), #14b8a6);
+    border-radius: 50px;
+}
+
+.qc-summary-quote {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--color-bg);
+    border-left: 3px solid var(--color-teal);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    font-size: 13px;
+    color: var(--color-navy);
+}
+
+.eco-preview-pill {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #065f46;
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    font-size: 13px;
+}
+
+.eco-preview-pill i {
+    font-size: 20px;
+    color: #059669;
+    margin-top: 2px;
+}
+
+/* ── Checkout: Eco-Packaging Radio Cards ── */
+.eco-pkg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.eco-pkg-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+}
+
+.eco-pkg-card:hover {
+    border-color: var(--color-teal);
+}
+
+.eco-pkg-card.selected {
+    border-color: var(--color-teal);
+    background: #f0fdfa;
+}
+
+.eco-pkg-card input[type="radio"] {
+    margin-top: 4px;
+    accent-color: var(--color-teal);
+    flex-shrink: 0;
+}
+
+.eco-pkg-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.eco-pkg-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-navy);
+}
+
+.eco-pkg-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--color-gray);
+    margin-top: 3px;
+}
+
+/* ── Digital Wardrobe & Eco-Impact Meter ── */
+.eco-dashboard-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr 1fr 1fr;
+    gap: 16px;
+}
+
+.eco-metric-card {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.eco-card-hero {
+    background: linear-gradient(135deg, var(--color-navy) 0%, #0f4c5c 100%);
+    color: #fff;
+}
+
+.eco-card-eyebrow {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .4px;
+    color: var(--color-gray);
+}
+
+.eco-card-hero .eco-card-eyebrow {
+    color: rgba(255, 255, 255, .75);
+}
+
+.eco-level-name {
+    font-size: 22px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.eco-points-pill {
+    background: rgba(255, 255, 255, .16);
+    color: #ccfbf1;
+    padding: 4px 12px;
+    border-radius: 50px;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.eco-progress-track {
+    height: 8px;
+    border-radius: 50px;
+    background: rgba(255, 255, 255, .2);
+    overflow: hidden;
+    margin-top: 4px;
+}
+
+.eco-progress-fill {
+    height: 100%;
+    border-radius: 50px;
+    background: linear-gradient(90deg, #5eead4, #f59e0b);
+}
+
+.eco-big-num {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--color-navy);
+    line-height: 1.15;
+}
+
+.eco-big-num small {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-gray);
+}
+
+.eco-sub-note {
+    font-size: 12px;
+    color: var(--color-gray);
+    line-height: 1.45;
+}
+
+.wardrobe-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 20px;
+}
+
+.wardrobe-card {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.wardrobe-card-top {
+    position: relative;
+}
+
+.wardrobe-card-img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    background: var(--color-bg);
+}
+
+.wardrobe-card-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+}
+
+.wardrobe-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.wardrobe-passport-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--color-gray);
+    background: var(--color-bg);
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+}
+
+.rethrift-trace-box {
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    font-size: 12px;
+    color: var(--color-navy);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.history-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    align-items: start;
+}
+
+.history-card {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    padding: 20px 22px;
+}
+
+.history-card h3 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.compact-table th,
+.compact-table td {
+    padding: 10px 10px;
+    font-size: 13px;
+}
+
+/* ── Modal (1-Click Re-Thrift) ── */
+.tz-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 42, 67, .6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1200;
+}
+
+.tz-modal-backdrop[hidden] {
+    display: none;
+}
+
+.tz-modal {
+    background: var(--color-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding: 24px 28px;
+    width: 100%;
+    max-width: 460px;
+    max-height: 92vh;
+    overflow-y: auto;
+}
+
+/* ── V2 Responsive Breakpoints ── */
+@media (max-width: 1024px) {
+    .consignment-steps-grid,
+    .qc-kpi-grid,
+    .eco-dashboard-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .qc-workspace,
+    .qc-form-grid,
+    .history-two-col {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 640px) {
+    .consignment-steps-grid,
+    .qc-kpi-grid,
+    .eco-dashboard-grid,
+    .qc-bars-grid {
+        grid-template-columns: 1fr;
+    }
+}

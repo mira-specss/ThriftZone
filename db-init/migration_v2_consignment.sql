@@ -206,4 +206,14 @@ INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_sav
 SELECT id, 'General', 3.00, 450.00, 40 FROM categories WHERE name = 'Other'
 ON CONFLICT (category_id, subtype) DO NOTHING;
 
+-- Seed akun demo Admin QC (password: "password123")
+INSERT INTO users (name, email, password, role)
+VALUES (
+    'Admin QC ThriftZone',
+    'qc@thriftzone.id',
+    '$2y$10$sYmMIQtMoUcAXafn/U23B.O/TB59xPck46.QHJVqG1RWkJ4ooL21e',
+    'admin_qc'
+)
+ON CONFLICT (email) DO NOTHING;
+
 COMMIT;

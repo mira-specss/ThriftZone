@@ -57,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Log them in immediately
                 $_SESSION['user_id']   = $userId;
                 $_SESSION['user_name'] = $old['name'];
+                $_SESSION['user_role'] = 'member';
                 $_SESSION['flash']     = ['type' => 'success', 'message' => 'Selamat datang di ThriftZone, ' . $old['name'] . '!'];
                 header('Location: /');
                 exit;
