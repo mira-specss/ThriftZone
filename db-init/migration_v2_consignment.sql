@@ -1,0 +1,209 @@
+BEGIN;
+
+-- ============================================================================
+-- BAGIAN A: ALTER TABEL EKSISTING THRIFTZONE
+-- ============================================================================
+
+-- 1. Upgrade tabel users: Role (member / admin_qc), Saldo Seller, & Eco-Impact Meter
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'
+        CHECK (role IN ('member', 'admin_qc')),
+    ADD COLUMN IF NOT EXISTS wallet_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS eco_co2_saved_kg NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS eco_water_saved_liters NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS eco_points INT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS eco_level VARCHAR(30) NOT NULL DEFAULT 'Eco Starter';
+
+-- 2. Upgrade tabel items: Alur Managed Consignment & Product Passport (Re-Thrift)
+ALTER TABLE items
+    ADD COLUMN IF NOT EXISTS asset_uid VARCHAR(32) UNIQUE,
+    ADD COLUMN IF NOT EXISTS parent_item_id INT NULL REFERENCES items(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS cycle_count INT NOT NULL DEFAULT 1,
+    ADD COLUMN IF NOT EXISTS consignment_status VARCHAR(25) NOT NULL DEFAULT 'LISTED'
+        CHECK (consignment_status IN ('PENDING_INBOUND', 'IN_QC', 'LISTED', 'SOLD', 'REJECTED')),
+    ADD COLUMN IF NOT EXISTS approved_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP NULL;
+
+-- Isi otomatis asset_uid unik untuk data barang lama yang sudah ada di database
+UPDATE items
+SET asset_uid = 'TZ-' || TO_CHAR(COALESCE(created_at, NOW()), 'YYYY') || '-' || LPAD(id::TEXT, 6, '0')
+WHERE asset_uid IS NULL;
+
+ALTER TABLE items
+    ALTER COLUMN asset_uid SET NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_items_asset_uid ON items(asset_uid);
+CREATE INDEX IF NOT EXISTS idx_items_consignment_status ON items(consignment_status);
+
+-- ============================================================================
+-- BAGIAN B: TABEL BARU UNTUK LOGISTIK, INOVASI, & FINANSIAL
+-- ============================================================================
+
+-- 3. Tiket Pengiriman Inbound dari Seller ke Gudang ThriftZone
+CREATE TABLE IF NOT EXISTS consignment_inbounds (
+    id SERIAL PRIMARY KEY,
+    item_id INT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+    seller_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    courier_name VARCHAR(60) NOT NULL,
+    tracking_number VARCHAR(100) NOT NULL,
+    inbound_status VARCHAR(25) NOT NULL DEFAULT 'IN_TRANSIT'
+        CHECK (inbound_status IN ('IN_TRANSIT', 'RECEIVED_AT_HUB', 'QC_DONE', 'RETURNED')),
+    is_rethrift BOOLEAN NOT NULL DEFAULT FALSE,
+    received_at TIMESTAMP NULL,
+    warehouse_notes TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4. Inovasi 1A: Official Condition Grading (Rule-Based Scoring & Pengukuran Aktual)
+CREATE TABLE IF NOT EXISTS item_qc_gradings (
+    id SERIAL PRIMARY KEY,
+    item_id INT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+    qc_by INT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    color_score INT NOT NULL CHECK (color_score BETWEEN 0 AND 25),
+    stitching_score INT NOT NULL CHECK (stitching_score BETWEEN 0 AND 25),
+    stain_score INT NOT NULL CHECK (stain_score BETWEEN 0 AND 25),
+    tag_completeness_score INT NOT NULL CHECK (tag_completeness_score BETWEEN 0 AND 25),
+    total_score INT GENERATED ALWAYS AS (
+        color_score + stitching_score + stain_score + tag_completeness_score
+    ) STORED,
+    assigned_grade CHAR(1) NOT NULL CHECK (assigned_grade IN ('S', 'A', 'B', 'C')),
+    actual_width_cm NUMERIC(5, 1) NOT NULL,
+    actual_length_cm NUMERIC(5, 1) NOT NULL,
+    qc_summary TEXT NULL,
+    graded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. Inovasi 1B: Defect Pinpointing (Koordinat Persentase x, y pada Foto Produk)
+CREATE TABLE IF NOT EXISTS item_defect_pins (
+    id SERIAL PRIMARY KEY,
+    item_id INT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    coord_x NUMERIC(5, 2) NOT NULL CHECK (coord_x BETWEEN 0 AND 100),
+    coord_y NUMERIC(5, 2) NOT NULL CHECK (coord_y BETWEEN 0 AND 100),
+    defect_type VARCHAR(50) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'Minor'
+        CHECK (severity IN ('Minor', 'Moderate')),
+    description VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_defect_pins_item ON item_defect_pins(item_id);
+
+-- 6. Operasional Gudang: Stok & Biaya Eco-Packaging
+CREATE TABLE IF NOT EXISTS eco_packaging_materials (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    material_type VARCHAR(60) NOT NULL,
+    unit_cost NUMERIC(10, 2) NOT NULL,
+    stock_qty INT NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+    co2_footprint_kg NUMERIC(6, 3) NOT NULL DEFAULT 0.020,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- 7. Upgrade tabel orders & order_items untuk Escrow, Eco-Packaging, & Komisi
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS packaging_id INT NULL REFERENCES eco_packaging_materials(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS packaging_cost NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS platform_fee_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS seller_payout_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS escrow_status VARCHAR(20) NOT NULL DEFAULT 'HELD'
+        CHECK (escrow_status IN ('HELD', 'RELEASED', 'REFUNDED')),
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP NULL;
+
+ALTER TABLE order_items
+    ADD COLUMN IF NOT EXISTS seller_id INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS commission_rate NUMERIC(5, 2) NOT NULL DEFAULT 20.00,
+    ADD COLUMN IF NOT EXISTS commission_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS seller_net_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+
+-- 8. Buku Besar Pembagian Dana (Escrow & Split Payout Ledger)
+CREATE TABLE IF NOT EXISTS payout_ledger (
+    id SERIAL PRIMARY KEY,
+    order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_item_id INT NOT NULL UNIQUE REFERENCES order_items(id) ON DELETE CASCADE,
+    seller_id INT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    gross_amount NUMERIC(12, 2) NOT NULL,
+    commission_rate NUMERIC(5, 2) NOT NULL,
+    commission_amount NUMERIC(12, 2) NOT NULL,
+    net_payout NUMERIC(12, 2) NOT NULL,
+    payout_status VARCHAR(20) NOT NULL DEFAULT 'ESCROW_HELD'
+        CHECK (payout_status IN ('ESCROW_HELD', 'SETTLED', 'CANCELLED')),
+    settled_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 9. Inovasi 2A: Referensi Dampak Lingkungan per Kategori / Subtipe
+CREATE TABLE IF NOT EXISTS eco_impact_benchmarks (
+    id SERIAL PRIMARY KEY,
+    category_id INT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    subtype VARCHAR(80) NOT NULL DEFAULT 'General',
+    co2_saved_kg NUMERIC(6, 2) NOT NULL,
+    water_saved_liters NUMERIC(8, 2) NOT NULL,
+    eco_points_reward INT NOT NULL DEFAULT 50,
+    UNIQUE (category_id, subtype)
+);
+
+-- 10. Inovasi 2B: Log Akumulasi Eco-Impact Buyer & Seller
+CREATE TABLE IF NOT EXISTS eco_impact_logs (
+    id SERIAL PRIMARY KEY,
+    order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    item_id INT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_role VARCHAR(10) NOT NULL CHECK (actor_role IN ('BUYER', 'SELLER')),
+    co2_saved_kg NUMERIC(6, 2) NOT NULL,
+    water_saved_liters NUMERIC(8, 2) NOT NULL,
+    points_earned INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (order_id, item_id, user_id, actor_role)
+);
+
+-- 11. Inovasi 3: Digital Wardrobe (Menyimpan Barang Milik Buyer untuk 1-Click Re-Thrift)
+CREATE TABLE IF NOT EXISTS digital_wardrobe (
+    id SERIAL PRIMARY KEY,
+    owner_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    order_id INT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    asset_uid VARCHAR(32) NOT NULL,
+    wardrobe_status VARCHAR(25) NOT NULL DEFAULT 'OWNED'
+        CHECK (wardrobe_status IN ('OWNED', 'RETHRIFT_PENDING', 'RETHRIFTED')),
+    rethrift_item_id INT NULL REFERENCES items(id) ON DELETE SET NULL,
+    acquired_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (owner_id, item_id)
+);
+
+-- ============================================================================
+-- BAGIAN C: SEED DATA AWAL (ECO-PACKAGING & ECO-IMPACT BENCHMARKS)
+-- ============================================================================
+
+INSERT INTO eco_packaging_materials (name, material_type, unit_cost, stock_qty, co2_footprint_kg)
+VALUES
+    ('Cassava Bio-Bag (Medium)', '100% Biodegradable Cassava Starch', 2500.00, 250, 0.015),
+    ('Recycled Kraft Mailer (Large)', 'FSC Recycled Kraft Paper', 3500.00, 180, 0.025),
+    ('Honeycomb Kraft Box + Paper Tape', 'Zero-Plastic Corrugated Box', 5000.00, 100, 0.040)
+ON CONFLICT (name) DO NOTHING;
+
+-- Seed benchmark dampak lingkungan berdasarkan kategori utama ThriftZone
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 8.50, 2700.00, 85 FROM categories WHERE name = 'Fashion'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'Outerwear & Denim', 16.20, 6800.00, 150 FROM categories WHERE name = 'Fashion'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 5.20, 950.00, 60 FROM categories WHERE name = 'Utilities'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 4.10, 600.00, 50 FROM categories WHERE name = 'Entertainment'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 3.80, 520.00, 50 FROM categories WHERE name = 'Collectibles'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 3.00, 450.00, 40 FROM categories WHERE name = 'Other'
+ON CONFLICT (category_id, subtype) DO NOTHING;
+
+COMMIT;
