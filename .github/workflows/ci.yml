@@ -48,7 +48,9 @@ jobs:
       - name: Load Database Schema & Seed Data
         env:
           PGPASSWORD: test_pass
-        run: psql -h 127.0.0.1 -p 5432 -U thrift_user -d thriftzone_db -f db-init/database.sql
+        run: |
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U thrift_user -d thriftzone_db -f db-init/database.sql
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U thrift_user -d thriftzone_db -f db-init/migration_v2_consignment.sql
 
       - name: Run Unit & Integration Tests
         env:
