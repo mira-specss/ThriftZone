@@ -35,6 +35,54 @@ try {
     exit;
 }
 
+// Handle multipart/form-data Studio QC photo upload
+if (($_POST['action'] ?? '') === 'upload_photo') {
+    $itemId = (int) ($_POST['item_id'] ?? 0);
+    if ($itemId <= 0) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'Item tidak valid.']);
+        exit;
+    }
+
+    try {
+        $stmt = $db->prepare('SELECT id, consignment_status, is_sold FROM items WHERE id = ?');
+        $stmt->execute([$itemId]);
+        $item = $stmt->fetch();
+
+        if (!$item) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Barang tidak ditemukan.']);
+            exit;
+        }
+        if ($item['consignment_status'] === 'SOLD' || (int) $item['is_sold'] === 1) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Barang sudah terjual sehingga foto tidak dapat diubah.']);
+            exit;
+        }
+
+        $uploadRes = handleProductPhotoUpload($_FILES['photo'] ?? [], __DIR__ . '/../uploads');
+        if (!$uploadRes['success']) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => $uploadRes['message']]);
+            exit;
+        }
+
+        $db->prepare('UPDATE items SET photo = ? WHERE id = ?')
+           ->execute([$uploadRes['path'], $itemId]);
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Foto Studio QC berhasil diunggah! Anda sekarang bisa menandai Defect Pins pada foto ini.',
+            'photo'   => $uploadRes['path'],
+        ]);
+        exit;
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'Gagal menyimpan foto ke database.']);
+        exit;
+    }
+}
+
 $body   = json_decode(file_get_contents('php://input'), true);
 if (!is_array($body)) {
     http_response_code(400);

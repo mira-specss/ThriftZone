@@ -351,3 +351,66 @@ function getInboundStatusMeta(string $status): array {
         default           => ['label' => $status,            'class' => 'status-pending'],
     };
 }
+
+/**
+ * Validates and moves an uploaded product photo into uploads/ (max 10 MB).
+ * Supports JPG/JPEG, PNG, WEBP, GIF, AVIF, HEIC/HEIF.
+ */
+function handleProductPhotoUpload(array $file, string $uploadDir): array {
+    $uploadErr = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($uploadErr !== UPLOAD_ERR_OK) {
+        $msg = match ($uploadErr) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE    => 'Ukuran foto melebihi batas maksimal server (10 MB).',
+            UPLOAD_ERR_PARTIAL                           => 'Foto hanya terunggah sebagian. Silakan ulangi.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'Server gagal menyimpan file sementara.',
+            UPLOAD_ERR_NO_FILE                           => 'Silakan pilih file foto terlebih dahulu.',
+            default                                      => 'Terjadi kesalahan saat mengunggah foto (kode ' . $uploadErr . ').',
+        };
+        return ['success' => false, 'message' => $msg];
+    }
+
+    $maxBytes = 10 * 1024 * 1024; // 10 MB
+    if ((int) $file['size'] > $maxBytes) {
+        $mb = round(((int) $file['size']) / (1024 * 1024), 1);
+        return ['success' => false, 'message' => "Foto maksimal 10 MB (ukuran file Anda: {$mb} MB)."];
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime  = strtolower((string) $finfo->file($file['tmp_name']));
+    $mimeExtMap = [
+        'image/jpeg'  => 'jpg',
+        'image/pjpeg' => 'jpg',
+        'image/png'   => 'png',
+        'image/x-png' => 'png',
+        'image/webp'  => 'webp',
+        'image/gif'   => 'gif',
+        'image/avif'  => 'avif',
+        'image/heic'  => 'heic',
+        'image/heif'  => 'heif',
+    ];
+
+    if (!isset($mimeExtMap[$mime])) {
+        return [
+            'success' => false,
+            'message' => 'Format foto tidak didukung (' . $mime . '). Gunakan JPG, PNG, WEBP, GIF, atau AVIF.',
+        ];
+    }
+
+    $destDir = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR;
+    if (!is_dir($destDir)) {
+        @mkdir($destDir, 0777, true);
+    }
+    if (!is_writable($destDir)) {
+        return ['success' => false, 'message' => 'Folder uploads/ belum dapat ditulis oleh server.'];
+    }
+
+    $filename = bin2hex(random_bytes(12)) . '.' . $mimeExtMap[$mime];
+    $destPath = $destDir . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $destPath)) {
+        return ['success' => false, 'message' => 'Gagal memindahkan file foto ke folder uploads/. Silakan coba lagi.'];
+    }
+
+    @chmod($destPath, 0644);
+    return ['success' => true, 'path' => 'uploads/' . $filename];
+}

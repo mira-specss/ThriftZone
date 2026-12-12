@@ -85,56 +85,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // ── Photo upload (max 10 MB, JPG/PNG/WEBP/GIF/AVIF/HEIC) ──
     $photoPath = 'assets/img/sample/placeholder.svg';
-    if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
-        $file     = $_FILES['photo'];
-        $maxBytes = 10 * 1024 * 1024; // 10 MB
-
-        if ($file['size'] > $maxBytes) {
-            $errors['photo'] = 'Foto maksimal 10 MB (ukuran file Anda: ' . round($file['size'] / (1024 * 1024), 1) . ' MB).';
+    if (isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $uploadRes = handleProductPhotoUpload($_FILES['photo'], __DIR__ . '/uploads');
+        if ($uploadRes['success']) {
+            $photoPath = $uploadRes['path'];
         } else {
-            $finfo   = new finfo(FILEINFO_MIME_TYPE);
-            $mime    = strtolower((string) $finfo->file($file['tmp_name']));
-            $mimeExtMap = [
-                'image/jpeg'  => 'jpg',
-                'image/pjpeg' => 'jpg',
-                'image/png'   => 'png',
-                'image/x-png' => 'png',
-                'image/webp'  => 'webp',
-                'image/gif'   => 'gif',
-                'image/avif'  => 'avif',
-                'image/heic'  => 'heic',
-                'image/heif'  => 'heif',
-            ];
-            if (!isset($mimeExtMap[$mime])) {
-                $errors['photo'] = 'Format foto tidak didukung (' . htmlspecialchars($mime) . '). Gunakan JPG, PNG, WEBP, GIF, atau AVIF.';
-            } else {
-                $ext      = $mimeExtMap[$mime];
-                $filename = bin2hex(random_bytes(12)) . '.' . $ext;
-                $destDir  = __DIR__ . '/uploads/';
-                $destPath = $destDir . $filename;
-
-                if (!is_dir($destDir)) {
-                    @mkdir($destDir, 0777, true);
-                }
-
-                if (!is_writable($destDir)) {
-                    $errors['photo'] = 'Folder uploads/ belum dapat ditulis oleh server. Hubungi admin untuk memeriksa izin folder.';
-                } elseif (!move_uploaded_file($file['tmp_name'], $destPath)) {
-                    $errors['photo'] = 'Gagal memindahkan file foto ke folder uploads/. Silakan coba lagi.';
-                } else {
-                    @chmod($destPath, 0644);
-                    $photoPath = 'uploads/' . $filename;
-                }
-            }
+            $errors['photo'] = $uploadRes['message'];
         }
-    } elseif (isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
-        $uploadErr = (int) $_FILES['photo']['error'];
-        $errors['photo'] = match ($uploadErr) {
-            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Ukuran foto melebihi batas maksimal server (10 MB).',
-            UPLOAD_ERR_PARTIAL                        => 'Foto hanya terunggah sebagian. Silakan ulangi.',
-            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'Server gagal menyimpan file sementara.',
-            default                                   => 'Terjadi kesalahan saat mengunggah foto (kode ' . $uploadErr . ').',
-        };
     }
 
     // ── Save PENDING_INBOUND item + consignment_inbounds ticket ──

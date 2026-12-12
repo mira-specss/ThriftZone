@@ -51,6 +51,61 @@ function showToast(message, type = 'success') {
     }, 2500);
 }
 
+/* ── Shared client-side photo optimizer (max 1600px, > 1.5 MB) ── */
+window.optimizeImageFile = function (file) {
+    return new Promise(resolve => {
+        const optimizable = ['image/jpeg', 'image/png', 'image/webp'].includes(file?.type);
+        if (!file || !optimizable || file.size <= 1.5 * 1024 * 1024) {
+            resolve({ file, optimized: false });
+            return;
+        }
+
+        const img = new Image();
+        const objUrl = URL.createObjectURL(file);
+        img.onload = function () {
+            URL.revokeObjectURL(objUrl);
+            const maxDim = 1600;
+            let w = img.naturalWidth;
+            let h = img.naturalHeight;
+            if (w > maxDim || h > maxDim) {
+                const ratio = Math.min(maxDim / w, maxDim / h);
+                w = Math.round(w * ratio);
+                h = Math.round(h * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve({ file, optimized: false });
+                return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const targetMime = file.type === 'image/png' ? 'image/png' : 'image/webp';
+            canvas.toBlob(function (blob) {
+                if (!blob || blob.size >= file.size) {
+                    resolve({ file, optimized: false });
+                    return;
+                }
+                const actualMime = blob.type || targetMime;
+                const actualExt = actualMime === 'image/png' ? 'png' : (actualMime === 'image/webp' ? 'webp' : 'jpg');
+                const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+                const optFile = new File([blob], baseName + '.' + actualExt, {
+                    type: actualMime,
+                    lastModified: Date.now()
+                });
+                resolve({ file: optFile, optimized: true, width: w, height: h, beforeSize: file.size });
+            }, targetMime, 0.85);
+        };
+        img.onerror = function () {
+            URL.revokeObjectURL(objUrl);
+            resolve({ file, optimized: false });
+        };
+        img.src = objUrl;
+    });
+};
+
 /* ── Add to Cart (item detail page) ── */
 document.addEventListener('DOMContentLoaded', function () {
     /* Mobile hamburger menu */
@@ -200,7 +255,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const photoPreview = document.getElementById('photoPreview');
     const photoOptInfo = document.getElementById('photoOptimizeInfo');
     if (photoInput && photoPreview) {
-        photoInput.addEventListener('change', function () {
+        photoInput.addEventListener('change', async function () {
             const file = this.files[0];
             if (!file) return;
 
@@ -216,58 +271,20 @@ document.addEventListener('DOMContentLoaded', function () {
             };
             reader.readAsDataURL(file);
 
-            // Auto-optimize large raster photos (> 1.5 MB, excluding animated GIF) via Canvas
-            const optimizable = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
-            if (!optimizable || file.size <= 1.5 * 1024 * 1024 || typeof DataTransfer === 'undefined') {
-                return;
-            }
+            if (typeof DataTransfer === 'undefined') return;
+            const res = await window.optimizeImageFile(file);
+            if (res.optimized) {
+                const dt = new DataTransfer();
+                dt.items.add(res.file);
+                photoInput.files = dt.files;
 
-            const img = new Image();
-            const objUrl = URL.createObjectURL(file);
-            img.onload = function () {
-                URL.revokeObjectURL(objUrl);
-                const maxDim = 1600;
-                let w = img.naturalWidth;
-                let h = img.naturalHeight;
-                if (w > maxDim || h > maxDim) {
-                    const ratio = Math.min(maxDim / w, maxDim / h);
-                    w = Math.round(w * ratio);
-                    h = Math.round(h * ratio);
+                if (photoOptInfo) {
+                    const beforeMb = (res.beforeSize / (1024 * 1024)).toFixed(2);
+                    const afterKb = Math.round(res.file.size / 1024);
+                    photoOptInfo.textContent = `Foto otomatis dioptimalkan untuk upload cepat: ${beforeMb} MB → ${afterKb} KB (${res.width}×${res.height}px)`;
+                    photoOptInfo.style.display = 'block';
                 }
-                const canvas = document.createElement('canvas');
-                canvas.width = w;
-                canvas.height = h;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) return;
-                ctx.drawImage(img, 0, 0, w, h);
-
-                const targetMime = file.type === 'image/png' ? 'image/png' : 'image/webp';
-                const targetExt = targetMime === 'image/png' ? 'png' : 'webp';
-                canvas.toBlob(function (blob) {
-                    if (!blob || blob.size >= file.size) return;
-                    const actualMime = blob.type || targetMime;
-                    const actualExt = actualMime === 'image/png' ? 'png' : (actualMime === 'image/webp' ? 'webp' : 'jpg');
-                    const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
-                    const optFile = new File([blob], baseName + '.' + actualExt, {
-                        type: actualMime,
-                        lastModified: Date.now()
-                    });
-                    const dt = new DataTransfer();
-                    dt.items.add(optFile);
-                    photoInput.files = dt.files;
-
-                    if (photoOptInfo) {
-                        const beforeMb = (file.size / (1024 * 1024)).toFixed(2);
-                        const afterKb = Math.round(optFile.size / 1024);
-                        photoOptInfo.textContent = `Foto otomatis dioptimalkan untuk upload cepat: ${beforeMb} MB → ${afterKb} KB (${w}×${h}px)`;
-                        photoOptInfo.style.display = 'block';
-                    }
-                }, targetMime, 0.85);
-            };
-            img.onerror = function () {
-                URL.revokeObjectURL(objUrl);
-            };
-            img.src = objUrl;
+            }
         });
     }
 

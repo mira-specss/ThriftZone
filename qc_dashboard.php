@@ -347,6 +347,29 @@ include __DIR__ . '/includes/header.php';
                             <div id="qcPinsOverlay" class="defect-pins-overlay"></div>
                         </div>
 
+                        <?php if (!$isSold): ?>
+                        <div class="qc-studio-photo-box" style="margin-top:12px;padding:12px 14px;background:var(--color-bg);border:1.5px dashed var(--color-border);border-radius:var(--radius-md);">
+                            <?php if ($selectedItem['photo'] === 'assets/img/sample/placeholder.svg'): ?>
+                                <div id="qcPlaceholderWarn" style="font-size:12px;color:#b45309;margin-bottom:8px;">
+                                    <i class="bi bi-exclamation-triangle-fill"></i>
+                                    Barang ini masih memakai placeholder (Seller belum melampirkan foto). Unggah <strong>Foto Studio QC</strong> di bawah agar Defect Pinpointing akurat:
+                                </div>
+                            <?php else: ?>
+                                <div style="font-size:12px;font-weight:600;color:var(--color-navy);margin-bottom:6px;">
+                                    <i class="bi bi-camera-fill" style="color:var(--color-teal)"></i>
+                                    Ganti / Unggah Foto Studio QC Resmi
+                                </div>
+                            <?php endif; ?>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <input type="file" id="qcPhotoInput" class="form-control" style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;"
+                                       accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif">
+                                <button type="button" id="uploadQcPhotoBtn" class="btn btn-secondary btn-sm">
+                                    <i class="bi bi-cloud-upload"></i> Upload Foto QC
+                                </button>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+
                         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;margin-bottom:8px;">
                             <strong style="font-size:13px;">Daftar Titik Cacat (<span id="pinCountLabel">0</span>)</strong>
                             <button type="button" id="clearPinsBtn" class="btn btn-secondary btn-sm" style="padding:4px 10px;font-size:12px;">
@@ -640,6 +663,56 @@ include __DIR__ . '/includes/header.php';
     });
 
     renderPins();
+
+    // ── Studio QC Photo Upload ──────────────────────────────
+    const qcPhotoInput = document.getElementById('qcPhotoInput');
+    const uploadQcPhotoBtn = document.getElementById('uploadQcPhotoBtn');
+    const qcTargetImg = document.getElementById('qcTargetImg');
+    if (uploadQcPhotoBtn && qcPhotoInput) {
+        uploadQcPhotoBtn.addEventListener('click', async function () {
+            const rawFile = qcPhotoInput.files[0];
+            if (!rawFile) {
+                showToast('Pilih file foto terlebih dahulu.', 'error');
+                return;
+            }
+            uploadQcPhotoBtn.disabled = true;
+            const prevHtml = uploadQcPhotoBtn.innerHTML;
+            uploadQcPhotoBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengunggah…';
+
+            try {
+                const optRes = typeof window.optimizeImageFile === 'function'
+                    ? await window.optimizeImageFile(rawFile)
+                    : { file: rawFile };
+
+                const fd = new FormData();
+                fd.append('action', 'upload_photo');
+                fd.append('item_id', String(itemId));
+                fd.append('photo', optRes.file);
+
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    body: fd
+                });
+                const data = await res.json();
+                if (data.success && data.photo) {
+                    const newUrl = '/' + data.photo + '?t=' + Date.now();
+                    if (qcTargetImg) qcTargetImg.src = newUrl;
+                    const activeThumb = document.querySelector('.qc-queue-item.active .qc-queue-thumb');
+                    if (activeThumb) activeThumb.src = newUrl;
+                    document.getElementById('qcPlaceholderWarn')?.remove();
+                    qcPhotoInput.value = '';
+                    showToast(data.message);
+                } else {
+                    showToast(data.message || 'Gagal mengunggah foto QC.', 'error');
+                }
+            } catch {
+                showToast('Koneksi error saat mengunggah foto.', 'error');
+            } finally {
+                uploadQcPhotoBtn.disabled = false;
+                uploadQcPhotoBtn.innerHTML = prevHtml;
+            }
+        });
+    }
 
     // ── Receive Inbound Button ──────────────────────────────
     const receiveBtn = document.getElementById('receiveInboundBtn');
