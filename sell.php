@@ -83,9 +83,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['tracking_number'] = 'Nomor resi / kode drop-off minimal 4 karakter.';
     }
 
-    // ── Photo upload (max 10 MB, JPG/PNG/WEBP/GIF/AVIF/HEIC) ──
-    $photoPath = 'assets/img/sample/placeholder.svg';
-    if (isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
+    // ── Photo upload (WAJIB, max 10 MB, JPG/PNG/WEBP/GIF/AVIF) ──
+    $photoPath = '';
+    if (!isset($_FILES['photo']) || $_FILES['photo']['error'] === UPLOAD_ERR_NO_FILE) {
+        $errors['photo'] = 'Foto barang wajib diunggah agar tim QC dapat langsung melakukan Defect Pinpointing.';
+    } else {
         $uploadRes = handleProductPhotoUpload($_FILES['photo'], __DIR__ . '/uploads');
         if ($uploadRes['success']) {
             $photoPath = $uploadRes['path'];
@@ -349,13 +351,14 @@ include __DIR__ . '/includes/header.php';
             <!-- Photo -->
             <div class="form-group">
                 <label class="form-label" for="photoInput">
-                    Foto Barang
-                    <span style="font-size:12px;color:var(--color-gray);">(JPG, PNG, WEBP, GIF, AVIF · maks 10 MB — foto besar otomatis dioptimalkan)</span>
+                    Foto Barang <span style="color:var(--color-danger)">*</span>
+                    <span style="font-size:12px;color:var(--color-gray);">(JPG, PNG, WEBP, GIF, AVIF · maks 10 MB — langsung digunakan untuk QC &amp; Katalog)</span>
                 </label>
                 <input
                     type="file" id="photoInput" name="photo"
                     class="form-control <?= isset($errors['photo']) ? 'is-invalid' : '' ?>"
                     accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif"
+                    required
                 >
                 <?php if (isset($errors['photo'])): ?>
                     <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['photo']) ?></div>

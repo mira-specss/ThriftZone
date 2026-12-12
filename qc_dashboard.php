@@ -348,26 +348,21 @@ include __DIR__ . '/includes/header.php';
                         </div>
 
                         <?php if (!$isSold): ?>
-                        <div class="qc-studio-photo-box" style="margin-top:12px;padding:12px 14px;background:var(--color-bg);border:1.5px dashed var(--color-border);border-radius:var(--radius-md);">
-                            <?php if ($selectedItem['photo'] === 'assets/img/sample/placeholder.svg'): ?>
-                                <div id="qcPlaceholderWarn" style="font-size:12px;color:#b45309;margin-bottom:8px;">
-                                    <i class="bi bi-exclamation-triangle-fill"></i>
-                                    Barang ini masih memakai placeholder (Seller belum melampirkan foto). Unggah <strong>Foto Studio QC</strong> di bawah agar Defect Pinpointing akurat:
-                                </div>
-                            <?php else: ?>
-                                <div style="font-size:12px;font-weight:600;color:var(--color-navy);margin-bottom:6px;">
-                                    <i class="bi bi-camera-fill" style="color:var(--color-teal)"></i>
-                                    Ganti / Unggah Foto Studio QC Resmi
-                                </div>
-                            <?php endif; ?>
-                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <details class="qc-studio-photo-box" style="margin-top:10px;padding:10px 14px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-md);" <?= $selectedItem['photo'] === 'assets/img/sample/placeholder.svg' ? 'open' : '' ?>>
+                            <summary style="font-size:12px;font-weight:600;color:var(--color-gray);cursor:pointer;">
+                                <i class="bi bi-camera"></i>
+                                <?= $selectedItem['photo'] === 'assets/img/sample/placeholder.svg'
+                                    ? 'Barang lama belum memiliki foto — Unggah foto darurat (Opsional)'
+                                    : 'Ganti foto produk (Opsional — default memakai foto Seller)' ?>
+                            </summary>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
                                 <input type="file" id="qcPhotoInput" class="form-control" style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;"
                                        accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif">
                                 <button type="button" id="uploadQcPhotoBtn" class="btn btn-secondary btn-sm">
-                                    <i class="bi bi-cloud-upload"></i> Upload Foto QC
+                                    <i class="bi bi-cloud-upload"></i> Upload Foto
                                 </button>
                             </div>
-                        </div>
+                        </details>
                         <?php endif; ?>
 
                         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;margin-bottom:8px;">

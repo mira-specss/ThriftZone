@@ -337,9 +337,16 @@ document.addEventListener('DOMContentLoaded', function () {
                     el.classList.remove('is-invalid');
                 }
             });
+            const photoEl = document.getElementById('photoInput');
+            if (photoEl && (!photoEl.files || photoEl.files.length === 0)) {
+                photoEl.classList.add('is-invalid');
+                valid = false;
+            } else if (photoEl) {
+                photoEl.classList.remove('is-invalid');
+            }
             if (!valid) {
                 e.preventDefault();
-                showToast('Mohon isi semua kolom wajib termasuk kurir & nomor resi inbound.', 'error');
+                showToast('Mohon isi semua kolom wajib termasuk foto barang, kurir, & nomor resi.', 'error');
             }
         });
     }

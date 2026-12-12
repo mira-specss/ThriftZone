@@ -385,9 +385,14 @@ function handleProductPhotoUpload(array $file, string $uploadDir): array {
         'image/webp'  => 'webp',
         'image/gif'   => 'gif',
         'image/avif'  => 'avif',
-        'image/heic'  => 'heic',
-        'image/heif'  => 'heif',
     ];
+
+    if (in_array($mime, ['image/heic', 'image/heif'], true)) {
+        return [
+            'success' => false,
+            'message' => 'Format HEIC belum dapat ditampilkan langsung oleh browser web. Silakan simpan atau ekspor foto sebagai JPG, PNG, atau WEBP.',
+        ];
+    }
 
     if (!isset($mimeExtMap[$mime])) {
         return [
