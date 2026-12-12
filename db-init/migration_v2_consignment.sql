@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS digital_wardrobe (
 INSERT INTO eco_packaging_materials (name, material_type, unit_cost, stock_qty, co2_footprint_kg, is_active)
 VALUES (
     'Reused Inbound Box + Stiker ThriftZone',
-    'Kardus/Kemasan Bekas Paket Layak Pakai + Stiker Segel ThriftZone',
+    'Kardus Bekas Layak Pakai + Stiker Segel ThriftZone',
     0.00,
     120,
     0.005,
