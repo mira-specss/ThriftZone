@@ -20,6 +20,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           source: "."
           target: "/home/${{ secrets.SERVER_USERNAME }}/thriftzone"
+          exclude: "uploads,uploads/**,.git,.git/**"
 
       - name: Execute Docker Compose
         uses: appleboy/ssh-action@v1.0.3
@@ -29,15 +30,5 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd /home/${{ secrets.SERVER_USERNAME }}/thriftzone
-            mkdir -p uploads && chmod -R a+rwX uploads || true
+            mkdir -p uploads && chmod -R 777 uploads || true
             docker compose up -d --build
-      
-      - name: Copy files via SSH
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_IP }}
-          username: ${{ secrets.SERVER_USERNAME }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "."
-          target: "/home/${{ secrets.SERVER_USERNAME }}/thriftzone"
-          exclude: "uploads,uploads/*,.git,.git/*"
