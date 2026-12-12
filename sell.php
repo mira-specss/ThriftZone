@@ -83,44 +83,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['tracking_number'] = 'Nomor resi / kode drop-off minimal 4 karakter.';
     }
 
-    // ── Photo upload ────────────────────────────────────────
+    // ── Photo upload (max 10 MB, JPG/PNG/WEBP/GIF/AVIF/HEIC) ──
     $photoPath = 'assets/img/sample/placeholder.svg';
     if (isset($_FILES['photo']) && $_FILES['photo']['error'] === UPLOAD_ERR_OK) {
         $file     = $_FILES['photo'];
-        $maxBytes = 2 * 1024 * 1024; // 2 MB
+        $maxBytes = 10 * 1024 * 1024; // 10 MB
 
         if ($file['size'] > $maxBytes) {
-            $errors['photo'] = 'Foto maksimal 2 MB.';
+            $errors['photo'] = 'Foto maksimal 10 MB (ukuran file Anda: ' . round($file['size'] / (1024 * 1024), 1) . ' MB).';
         } else {
             $finfo   = new finfo(FILEINFO_MIME_TYPE);
-            $mime    = $finfo->file($file['tmp_name']);
-            $allowed = ['image/jpeg', 'image/png', 'image/webp'];
-            if (!in_array($mime, $allowed, true)) {
-                $errors['photo'] = 'Format foto harus JPG, PNG, atau WEBP.';
+            $mime    = strtolower((string) $finfo->file($file['tmp_name']));
+            $mimeExtMap = [
+                'image/jpeg'  => 'jpg',
+                'image/pjpeg' => 'jpg',
+                'image/png'   => 'png',
+                'image/x-png' => 'png',
+                'image/webp'  => 'webp',
+                'image/gif'   => 'gif',
+                'image/avif'  => 'avif',
+                'image/heic'  => 'heic',
+                'image/heif'  => 'heif',
+            ];
+            if (!isset($mimeExtMap[$mime])) {
+                $errors['photo'] = 'Format foto tidak didukung (' . htmlspecialchars($mime) . '). Gunakan JPG, PNG, WEBP, GIF, atau AVIF.';
             } else {
-                $ext = match ($mime) {
-                    'image/jpeg' => 'jpg',
-                    'image/png'  => 'png',
-                    'image/webp' => 'webp',
-                    default      => 'jpg',
-                };
+                $ext      = $mimeExtMap[$mime];
                 $filename = bin2hex(random_bytes(12)) . '.' . $ext;
                 $destDir  = __DIR__ . '/uploads/';
                 $destPath = $destDir . $filename;
 
                 if (!is_dir($destDir)) {
-                    mkdir($destDir, 0755, true);
+                    @mkdir($destDir, 0777, true);
                 }
 
-                if (!move_uploaded_file($file['tmp_name'], $destPath)) {
-                    $errors['photo'] = 'Gagal mengunggah foto. Pastikan folder uploads/ dapat ditulis.';
+                if (!is_writable($destDir)) {
+                    $errors['photo'] = 'Folder uploads/ belum dapat ditulis oleh server. Hubungi admin untuk memeriksa izin folder.';
+                } elseif (!move_uploaded_file($file['tmp_name'], $destPath)) {
+                    $errors['photo'] = 'Gagal memindahkan file foto ke folder uploads/. Silakan coba lagi.';
                 } else {
+                    @chmod($destPath, 0644);
                     $photoPath = 'uploads/' . $filename;
                 }
             }
         }
     } elseif (isset($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
-        $errors['photo'] = 'Terjadi kesalahan saat mengunggah foto.';
+        $uploadErr = (int) $_FILES['photo']['error'];
+        $errors['photo'] = match ($uploadErr) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'Ukuran foto melebihi batas maksimal server (10 MB).',
+            UPLOAD_ERR_PARTIAL                        => 'Foto hanya terunggah sebagian. Silakan ulangi.',
+            UPLOAD_ERR_NO_TMP_DIR, UPLOAD_ERR_CANT_WRITE => 'Server gagal menyimpan file sementara.',
+            default                                   => 'Terjadi kesalahan saat mengunggah foto (kode ' . $uploadErr . ').',
+        };
     }
 
     // ── Save PENDING_INBOUND item + consignment_inbounds ticket ──
@@ -377,15 +391,19 @@ include __DIR__ . '/includes/header.php';
 
             <!-- Photo -->
             <div class="form-group">
-                <label class="form-label" for="photoInput">Foto Barang <span style="font-size:12px;color:var(--color-gray);">(JPG/PNG/WEBP, maks 2 MB)</span></label>
+                <label class="form-label" for="photoInput">
+                    Foto Barang
+                    <span style="font-size:12px;color:var(--color-gray);">(JPG, PNG, WEBP, GIF, AVIF · maks 10 MB — foto besar otomatis dioptimalkan)</span>
+                </label>
                 <input
                     type="file" id="photoInput" name="photo"
                     class="form-control <?= isset($errors['photo']) ? 'is-invalid' : '' ?>"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif"
                 >
                 <?php if (isset($errors['photo'])): ?>
                     <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['photo']) ?></div>
                 <?php endif; ?>
+                <div id="photoOptimizeInfo" style="font-size:12px;color:var(--color-teal);margin-top:6px;display:none;"></div>
                 <img id="photoPreview" src="" alt="Preview foto" class="photo-preview">
             </div>
 

@@ -195,20 +195,79 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    /* Photo preview on sell page */
+    /* Photo preview + smart client-side compression on sell page */
     const photoInput = document.getElementById('photoInput');
     const photoPreview = document.getElementById('photoPreview');
+    const photoOptInfo = document.getElementById('photoOptimizeInfo');
     if (photoInput && photoPreview) {
         photoInput.addEventListener('change', function () {
             const file = this.files[0];
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = e => {
-                    photoPreview.src = e.target.result;
-                    photoPreview.style.display = 'block';
-                };
-                reader.readAsDataURL(file);
+            if (!file) return;
+
+            if (photoOptInfo) {
+                photoOptInfo.style.display = 'none';
+                photoOptInfo.textContent = '';
             }
+
+            const reader = new FileReader();
+            reader.onload = e => {
+                photoPreview.src = e.target.result;
+                photoPreview.style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+
+            // Auto-optimize large raster photos (> 1.5 MB, excluding animated GIF) via Canvas
+            const optimizable = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+            if (!optimizable || file.size <= 1.5 * 1024 * 1024 || typeof DataTransfer === 'undefined') {
+                return;
+            }
+
+            const img = new Image();
+            const objUrl = URL.createObjectURL(file);
+            img.onload = function () {
+                URL.revokeObjectURL(objUrl);
+                const maxDim = 1600;
+                let w = img.naturalWidth;
+                let h = img.naturalHeight;
+                if (w > maxDim || h > maxDim) {
+                    const ratio = Math.min(maxDim / w, maxDim / h);
+                    w = Math.round(w * ratio);
+                    h = Math.round(h * ratio);
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                ctx.drawImage(img, 0, 0, w, h);
+
+                const targetMime = file.type === 'image/png' ? 'image/png' : 'image/webp';
+                const targetExt = targetMime === 'image/png' ? 'png' : 'webp';
+                canvas.toBlob(function (blob) {
+                    if (!blob || blob.size >= file.size) return;
+                    const actualMime = blob.type || targetMime;
+                    const actualExt = actualMime === 'image/png' ? 'png' : (actualMime === 'image/webp' ? 'webp' : 'jpg');
+                    const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+                    const optFile = new File([blob], baseName + '.' + actualExt, {
+                        type: actualMime,
+                        lastModified: Date.now()
+                    });
+                    const dt = new DataTransfer();
+                    dt.items.add(optFile);
+                    photoInput.files = dt.files;
+
+                    if (photoOptInfo) {
+                        const beforeMb = (file.size / (1024 * 1024)).toFixed(2);
+                        const afterKb = Math.round(optFile.size / 1024);
+                        photoOptInfo.textContent = `Foto otomatis dioptimalkan untuk upload cepat: ${beforeMb} MB → ${afterKb} KB (${w}×${h}px)`;
+                        photoOptInfo.style.display = 'block';
+                    }
+                }, targetMime, 0.85);
+            };
+            img.onerror = function () {
+                URL.revokeObjectURL(objUrl);
+            };
+            img.src = objUrl;
         });
     }
 
