@@ -174,12 +174,28 @@ CREATE TABLE IF NOT EXISTS digital_wardrobe (
 -- BAGIAN C: SEED DATA AWAL (ECO-PACKAGING & ECO-IMPACT BENCHMARKS)
 -- ============================================================================
 
-INSERT INTO eco_packaging_materials (name, material_type, unit_cost, stock_qty, co2_footprint_kg)
-VALUES
-    ('Cassava Bio-Bag (Medium)', '100% Biodegradable Cassava Starch', 2500.00, 250, 0.015),
-    ('Recycled Kraft Mailer (Large)', 'FSC Recycled Kraft Paper', 3500.00, 180, 0.025),
-    ('Honeycomb Kraft Box + Paper Tape', 'Zero-Plastic Corrugated Box', 5000.00, 100, 0.040)
-ON CONFLICT (name) DO NOTHING;
+INSERT INTO eco_packaging_materials (name, material_type, unit_cost, stock_qty, co2_footprint_kg, is_active)
+VALUES (
+    'Reused Inbound Box + Stiker ThriftZone',
+    'Kardus/Kemasan Bekas Paket Layak Pakai + Stiker Segel ThriftZone',
+    0.00,
+    120,
+    0.005,
+    TRUE
+)
+ON CONFLICT (name) DO UPDATE SET
+    material_type    = EXCLUDED.material_type,
+    unit_cost        = EXCLUDED.unit_cost,
+    co2_footprint_kg = EXCLUDED.co2_footprint_kg,
+    is_active        = TRUE;
+
+UPDATE eco_packaging_materials
+SET is_active = FALSE
+WHERE name IN (
+    'Cassava Bio-Bag (Medium)',
+    'Recycled Kraft Mailer (Large)',
+    'Honeycomb Kraft Box + Paper Tape'
+);
 
 -- Seed benchmark dampak lingkungan berdasarkan kategori utama ThriftZone
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)

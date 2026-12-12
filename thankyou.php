@@ -54,8 +54,8 @@ include __DIR__ . '/includes/header.php';
         </div>
         <?php if (!empty($order['packaging_name'])): ?>
         <div class="cart-summary-row">
-            <span>Eco-Packaging</span>
-            <strong><?= htmlspecialchars($order['packaging_name']) ?></strong>
+            <span>Kemasan Sirkular</span>
+            <strong><?= htmlspecialchars($order['packaging_name']) ?> (<?= (float) $order['packaging_cost'] > 0 ? 'Rp' . number_format((float) $order['packaging_cost'], 0, ',', '.') : 'Gratis' ?>)</strong>
         </div>
         <?php endif; ?>
         <div class="cart-summary-row">

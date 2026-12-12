@@ -1,8 +1,8 @@
 <?php
 /**
- * checkout.php – V2 Order checkout with Eco-Packaging selection & Escrow Split Payout.
- * - Loads active eco_packaging_materials with stock_qty > 0
- * - Decrements packaging stock_qty atomically on order creation
+ * checkout.php – V2 Order checkout with Automatic Reused Packaging & Escrow Split Payout.
+ * - Automatically assigns ThriftZone's reused inbound box/packaging + ThriftZone sticker seal (Rp0)
+ * - Decrements reused packaging stock_qty atomically when stock > 0
  * - Computes 20% platform commission & 80% seller net payout
  * - Inserts orders (escrow_status = 'HELD'), order_items, and payout_ledger ('ESCROW_HELD')
  */
@@ -19,7 +19,8 @@ if (!isset($_SESSION['user_id'])) {
 $pageTitle = 'Checkout';
 $userId    = (int) $_SESSION['user_id'];
 
-// Load cart items & eco-packaging options
+// Load cart items & automatic reused warehouse packaging
+$reusedPackaging = null;
 try {
     $db   = getDB();
     $stmt = $db->prepare(
@@ -38,13 +39,14 @@ try {
     $pkgStmt = $db->query(
         'SELECT id, name, material_type, unit_cost, stock_qty, co2_footprint_kg
          FROM eco_packaging_materials
-         WHERE is_active = TRUE AND stock_qty > 0
-         ORDER BY unit_cost ASC, id ASC'
+         WHERE is_active = TRUE
+         ORDER BY unit_cost ASC, id ASC
+         LIMIT 1'
     );
-    $packagingOptions = $pkgStmt->fetchAll();
+    $reusedPackaging = $pkgStmt->fetch() ?: null;
 } catch (PDOException $e) {
-    $cartItems        = [];
-    $packagingOptions = [];
+    $cartItems       = [];
+    $reusedPackaging = null;
 }
 
 // Redirect if cart is empty
@@ -65,30 +67,18 @@ if (empty($cartItems)) {
     exit;
 }
 
-$subtotal          = (int) array_sum(array_column($cartItems, 'price'));
-$shipping          = TZ_DEFAULT_SHIPPING;
-$selectedPkgId     = !empty($packagingOptions) ? (int) $packagingOptions[0]['id'] : 0;
-$selectedPkgCost   = !empty($packagingOptions) ? (int) round((float) $packagingOptions[0]['unit_cost']) : 0;
+$subtotal    = (int) array_sum(array_column($cartItems, 'price'));
+$shipping    = TZ_DEFAULT_SHIPPING;
+$packagingCost = $reusedPackaging ? (int) round((float) $reusedPackaging['unit_cost']) : 0;
 
 $errors = [];
 $old    = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $old['fullname']     = trim($_POST['fullname'] ?? '');
-    $old['address']      = trim($_POST['address']  ?? '');
-    $old['phone']        = trim($_POST['phone']    ?? '');
-    $old['postal']       = trim($_POST['postal']   ?? '');
-    $old['packaging_id'] = (int) ($_POST['packaging_id'] ?? 0);
-
-    if ($old['packaging_id'] > 0) {
-        $selectedPkgId = $old['packaging_id'];
-        foreach ($packagingOptions as $opt) {
-            if ((int) $opt['id'] === $selectedPkgId) {
-                $selectedPkgCost = (int) round((float) $opt['unit_cost']);
-                break;
-            }
-        }
-    }
+    $old['fullname'] = trim($_POST['fullname'] ?? '');
+    $old['address']  = trim($_POST['address']  ?? '');
+    $old['phone']    = trim($_POST['phone']    ?? '');
+    $old['postal']   = trim($_POST['postal']   ?? '');
 
     // ── Server-side validation ──────────────────────────────
     if (mb_strlen($old['fullname']) < 3) {
@@ -102,9 +92,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (!preg_match('/^\d{5}$/', $old['postal'])) {
         $errors['postal'] = 'Kode pos harus 5 digit angka.';
-    }
-    if (!empty($packagingOptions) && $old['packaging_id'] <= 0) {
-        $errors['packaging_id'] = 'Pilih salah satu opsi Eco-Packaging.';
     }
 
     if (empty($errors)) {
@@ -129,130 +116,126 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db->rollBack();
                 $errors['general'] = 'Maaf, barang di keranjang baru saja terjual oleh pembeli lain.';
             } else {
-                // 2. Lock & decrement eco-packaging stock
+                // 2. Automatically assign active reused warehouse packaging & decrement pool if > 0
                 $pkgIdToSave   = null;
                 $pkgCostToSave = 0;
 
-                if ($old['packaging_id'] > 0) {
-                    $pkgLock = $db->prepare(
-                        'SELECT id, name, unit_cost, stock_qty
-                         FROM eco_packaging_materials
-                         WHERE id = ? AND is_active = TRUE
-                         FOR UPDATE'
-                    );
-                    $pkgLock->execute([$old['packaging_id']]);
-                    $pkgRow = $pkgLock->fetch();
+                $pkgLock = $db->query(
+                    'SELECT id, name, unit_cost, stock_qty
+                     FROM eco_packaging_materials
+                     WHERE is_active = TRUE
+                     ORDER BY unit_cost ASC, id ASC
+                     LIMIT 1
+                     FOR UPDATE'
+                );
+                $pkgRow = $pkgLock->fetch();
 
-                    if (!$pkgRow || (int) $pkgRow['stock_qty'] < 1) {
-                        $db->rollBack();
-                        $errors['packaging_id'] = 'Stok kemasan eco-packaging yang dipilih sedang habis. Pilih opsi lain.';
-                    } else {
-                        $pkgIdToSave   = (int) $pkgRow['id'];
-                        $pkgCostToSave = (int) round((float) $pkgRow['unit_cost']);
+                if ($pkgRow) {
+                    $pkgIdToSave   = (int) $pkgRow['id'];
+                    $pkgCostToSave = (int) round((float) $pkgRow['unit_cost']);
 
+                    if ((int) $pkgRow['stock_qty'] > 0) {
                         $db->prepare(
                             'UPDATE eco_packaging_materials SET stock_qty = stock_qty - 1 WHERE id = ?'
                         )->execute([$pkgIdToSave]);
                     }
                 }
 
-                if (empty($errors)) {
-                    // 3. Calculate subtotal, 20% platform commission, 80% seller payout & grand total
-                    $calcSubtotal          = 0;
-                    $calcPlatformFeeTotal  = 0.0;
-                    $calcSellerPayoutTotal = 0.0;
-                    $lineSplits            = [];
+                // 3. Calculate subtotal, 20% platform commission, 80% seller payout & grand total
+                $calcSubtotal          = 0;
+                $calcPlatformFeeTotal  = 0.0;
+                $calcSellerPayoutTotal = 0.0;
+                $lineSplits            = [];
 
-                    foreach ($lockedItems as $ci) {
-                        $itemPrice = (int) $ci['price'];
-                        $split     = calculateCommissionSplit($itemPrice, TZ_COMMISSION_RATE);
+                foreach ($lockedItems as $ci) {
+                    $itemPrice = (int) $ci['price'];
+                    $split     = calculateCommissionSplit($itemPrice, TZ_COMMISSION_RATE);
 
-                        $calcSubtotal          += $itemPrice;
-                        $calcPlatformFeeTotal  += $split['commission_amount'];
-                        $calcSellerPayoutTotal += $split['seller_net_amount'];
-                        $lineSplits[$ci['id']]  = $split;
-                    }
-
-                    $calcTotal = $calcSubtotal + $shipping + $pkgCostToSave;
-
-                    // 4. Create order with Escrow HELD
-                    $insOrder = $db->prepare(
-                        "INSERT INTO orders
-                           (user_id, fullname, address, phone, postal,
-                            subtotal, shipping, packaging_id, packaging_cost,
-                            platform_fee_total, seller_payout_total, escrow_status, total)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
-                         RETURNING id"
-                    );
-                    $insOrder->execute([
-                        $userId,
-                        $old['fullname'],
-                        $old['address'],
-                        $old['phone'],
-                        $old['postal'],
-                        $calcSubtotal,
-                        $shipping,
-                        $pkgIdToSave,
-                        $pkgCostToSave,
-                        round($calcPlatformFeeTotal, 2),
-                        round($calcSellerPayoutTotal, 2),
-                        $calcTotal,
-                    ]);
-                    $orderId = (int) $insOrder->fetchColumn();
-
-                    // 5. Insert order_items, payout_ledger (ESCROW_HELD), mark items SOLD, clear cart
-                    $insOI = $db->prepare(
-                        'INSERT INTO order_items
-                           (order_id, item_id, price, seller_id, commission_rate, commission_amount, seller_net_amount)
-                         VALUES (?, ?, ?, ?, ?, ?, ?)
-                         RETURNING id'
-                    );
-                    $insLedger = $db->prepare(
-                        "INSERT INTO payout_ledger
-                           (order_id, order_item_id, seller_id, gross_amount,
-                            commission_rate, commission_amount, net_payout, payout_status)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, 'ESCROW_HELD')"
-                    );
-                    $markSold = $db->prepare(
-                        "UPDATE items SET is_sold = 1, consignment_status = 'SOLD' WHERE id = ?"
-                    );
-                    $delCart = $db->prepare(
-                        'DELETE FROM cart_items WHERE user_id = ? AND item_id = ?'
-                    );
-
-                    foreach ($lockedItems as $ci) {
-                        $split = $lineSplits[$ci['id']];
-
-                        $insOI->execute([
-                            $orderId,
-                            (int) $ci['id'],
-                            (int) $ci['price'],
-                            (int) $ci['seller_id'],
-                            $split['commission_rate'],
-                            $split['commission_amount'],
-                            $split['seller_net_amount'],
-                        ]);
-                        $orderItemId = (int) $insOI->fetchColumn();
-
-                        $insLedger->execute([
-                            $orderId,
-                            $orderItemId,
-                            (int) $ci['seller_id'],
-                            $split['gross_amount'],
-                            $split['commission_rate'],
-                            $split['commission_amount'],
-                            $split['seller_net_amount'],
-                        ]);
-
-                        $markSold->execute([(int) $ci['id']]);
-                        $delCart->execute([$userId, (int) $ci['id']]);
-                    }
-
-                    $db->commit();
-
-                    header('Location: /payment.php?order_id=' . $orderId);
-                    exit;
+                    $calcSubtotal          += $itemPrice;
+                    $calcPlatformFeeTotal  += $split['commission_amount'];
+                    $calcSellerPayoutTotal += $split['seller_net_amount'];
+                    $lineSplits[$ci['id']]  = $split;
                 }
+
+                $calcTotal = $calcSubtotal + $shipping + $pkgCostToSave;
+
+                // 4. Create order with Escrow HELD
+                $insOrder = $db->prepare(
+                    "INSERT INTO orders
+                       (user_id, fullname, address, phone, postal,
+                        subtotal, shipping, packaging_id, packaging_cost,
+                        platform_fee_total, seller_payout_total, escrow_status, total)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
+                     RETURNING id"
+                );
+                $insOrder->execute([
+                    $userId,
+                    $old['fullname'],
+                    $old['address'],
+                    $old['phone'],
+                    $old['postal'],
+                    $calcSubtotal,
+                    $shipping,
+                    $pkgIdToSave,
+                    $pkgCostToSave,
+                    round($calcPlatformFeeTotal, 2),
+                    round($calcSellerPayoutTotal, 2),
+                    $calcTotal,
+                ]);
+                $orderId = (int) $insOrder->fetchColumn();
+
+                // 5. Insert order_items, payout_ledger (ESCROW_HELD), mark items SOLD, clear cart
+                $insOI = $db->prepare(
+                    'INSERT INTO order_items
+                       (order_id, item_id, price, seller_id, commission_rate, commission_amount, seller_net_amount)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)
+                     RETURNING id'
+                );
+                $insLedger = $db->prepare(
+                    "INSERT INTO payout_ledger
+                       (order_id, order_item_id, seller_id, gross_amount,
+                        commission_rate, commission_amount, net_payout, payout_status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 'ESCROW_HELD')"
+                );
+                $markSold = $db->prepare(
+                    "UPDATE items SET is_sold = 1, consignment_status = 'SOLD' WHERE id = ?"
+                );
+                $delCart = $db->prepare(
+                    'DELETE FROM cart_items WHERE user_id = ? AND item_id = ?'
+                );
+
+                foreach ($lockedItems as $ci) {
+                    $split = $lineSplits[$ci['id']];
+
+                    $insOI->execute([
+                        $orderId,
+                        (int) $ci['id'],
+                        (int) $ci['price'],
+                        (int) $ci['seller_id'],
+                        $split['commission_rate'],
+                        $split['commission_amount'],
+                        $split['seller_net_amount'],
+                    ]);
+                    $orderItemId = (int) $insOI->fetchColumn();
+
+                    $insLedger->execute([
+                        $orderId,
+                        $orderItemId,
+                        (int) $ci['seller_id'],
+                        $split['gross_amount'],
+                        $split['commission_rate'],
+                        $split['commission_amount'],
+                        $split['seller_net_amount'],
+                    ]);
+
+                    $markSold->execute([(int) $ci['id']]);
+                    $delCart->execute([$userId, (int) $ci['id']]);
+                }
+
+                $db->commit();
+
+                header('Location: /payment.php?order_id=' . $orderId);
+                exit;
             }
         } catch (PDOException $e) {
             if ($db->inTransaction()) {
@@ -263,7 +246,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$total = $subtotal + $shipping + $selectedPkgCost;
+$total = $subtotal + $shipping + $packagingCost;
 
 include __DIR__ . '/includes/header.php';
 ?>
@@ -272,9 +255,9 @@ include __DIR__ . '/includes/header.php';
 <div class="container">
 <div class="checkout-wrap">
 
-    <!-- Left: Address & Eco-Packaging form -->
+    <!-- Left: Address & Automatic Reused Packaging Info -->
     <div class="checkout-form-card">
-        <h3><i class="bi bi-geo-alt-fill" style="color:var(--color-teal)"></i> Alamat Pengiriman &amp; Eco-Packaging</h3>
+        <h3><i class="bi bi-geo-alt-fill" style="color:var(--color-teal)"></i> Alamat Pengiriman</h3>
 
         <?php if (!empty($errors['general'])): ?>
             <div class="alert alert-error"><i class="bi bi-x-circle"></i> <?= htmlspecialchars($errors['general']) ?></div>
@@ -343,56 +326,31 @@ include __DIR__ . '/includes/header.php';
                 <div class="invalid-feedback">Kode pos harus 5 digit angka.</div>
             </div>
 
-            <!-- Eco-Packaging Selector -->
-            <div class="form-group">
-                <label class="form-label">
-                    <i class="bi bi-leaf-fill" style="color:var(--color-teal)"></i>
-                    Pilih Kemasan Ramah Lingkungan (Eco-Packaging) <span style="color:var(--color-danger)">*</span>
-                </label>
-
-                <?php if (isset($errors['packaging_id'])): ?>
-                    <div class="invalid-feedback" style="display:block;margin-bottom:8px;">
-                        <?= htmlspecialchars($errors['packaging_id']) ?>
+            <!-- Automatic Zero-Waste Reused Packaging Banner -->
+            <div class="eco-pkg-card selected" style="margin-bottom:18px;cursor:default;">
+                <div style="font-size:24px;color:var(--color-teal);line-height:1;margin-top:2px;">
+                    <i class="bi bi-box2-heart-fill"></i>
+                </div>
+                <div class="eco-pkg-info">
+                    <div class="eco-pkg-title">
+                        <span>
+                            <?= htmlspecialchars($reusedPackaging['name'] ?? 'Reused Inbound Box + Stiker ThriftZone') ?>
+                        </span>
+                        <span class="badge-rethrift" style="font-size:11px;padding:3px 9px;">
+                            <?= $packagingCost > 0 ? '+Rp' . number_format($packagingCost, 0, ',', '.') : 'Gratis (Rp0)' ?>
+                        </span>
                     </div>
-                <?php endif; ?>
-
-                <?php if (empty($packagingOptions)): ?>
-                    <div class="alert alert-warning" style="margin-bottom:0;">
-                        Stok eco-packaging sedang kosong; pesanan akan diproses tanpa biaya kemasan tambahan.
+                    <p style="font-size:12px;color:var(--color-gray);margin:4px 0 6px;line-height:1.5;">
+                        Tim Gudang QC ThriftZone <strong>otomatis</strong> membungkus pesananmu menggunakan kardus/kemasan bekas layak pakai dari paket inbound + <strong>stiker segel identitas ThriftZone</strong> (zero-waste, tanpa memesan kemasan baru dari pabrik).
+                    </p>
+                    <?php if ($reusedPackaging): ?>
+                    <div class="eco-pkg-meta">
+                        <span><i class="bi bi-recycle"></i> <?= htmlspecialchars($reusedPackaging['material_type']) ?></span>
+                        <span>&bull; Pool Gudang: <strong><?= (int) $reusedPackaging['stock_qty'] ?> kemasan</strong></span>
+                        <span>&bull; Jejak: <?= number_format((float) $reusedPackaging['co2_footprint_kg'], 3) ?> kg CO₂</span>
                     </div>
-                <?php else: ?>
-                    <div class="eco-pkg-list">
-                        <?php foreach ($packagingOptions as $opt): ?>
-                            <?php
-                                $optId   = (int) $opt['id'];
-                                $optCost = (int) round((float) $opt['unit_cost']);
-                                $checked = ($optId === $selectedPkgId);
-                            ?>
-                            <label class="eco-pkg-card <?= $checked ? 'selected' : '' ?>">
-                                <input
-                                    type="radio"
-                                    name="packaging_id"
-                                    value="<?= $optId ?>"
-                                    data-cost="<?= $optCost ?>"
-                                    data-name="<?= htmlspecialchars($opt['name']) ?>"
-                                    <?= $checked ? 'checked' : '' ?>
-                                    required
-                                >
-                                <div class="eco-pkg-info">
-                                    <div class="eco-pkg-title">
-                                        <span><?= htmlspecialchars($opt['name']) ?></span>
-                                        <strong style="color:var(--color-teal);">+Rp<?= number_format($optCost, 0, ',', '.') ?></strong>
-                                    </div>
-                                    <div class="eco-pkg-meta">
-                                        <span><i class="bi bi-recycle"></i> <?= htmlspecialchars($opt['material_type']) ?></span>
-                                        <span>&bull; Stok: <strong><?= (int) $opt['stock_qty'] ?></strong></span>
-                                        <span>&bull; Jejak: <?= number_format((float) $opt['co2_footprint_kg'], 3) ?> kg CO₂</span>
-                                    </div>
-                                </div>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
+                    <?php endif; ?>
+                </div>
             </div>
 
             <!-- Escrow Info -->
@@ -453,12 +411,14 @@ include __DIR__ . '/includes/header.php';
                 <span>Rp<?= number_format($shipping, 0, ',', '.') ?></span>
             </div>
             <div class="cart-summary-row">
-                <span>Eco-Packaging</span>
-                <span id="summaryPkgCost">Rp<?= number_format($selectedPkgCost, 0, ',', '.') ?></span>
+                <span>Reused Packaging + Stiker</span>
+                <span style="color:#166534;font-weight:600;">
+                    <?= $packagingCost > 0 ? 'Rp' . number_format($packagingCost, 0, ',', '.') : 'Gratis (Rp0)' ?>
+                </span>
             </div>
             <div class="cart-summary-row">
                 <span style="font-weight:700;">Total Bayar</span>
-                <span id="summaryGrandTotal" style="color:var(--color-teal);font-weight:700;font-size:18px;">
+                <span style="color:var(--color-teal);font-weight:700;font-size:18px;">
                     Rp<?= number_format($total, 0, ',', '.') ?>
                 </span>
             </div>
@@ -468,30 +428,5 @@ include __DIR__ . '/includes/header.php';
 </div>
 </div>
 </main>
-
-<script>
-(function () {
-    const subtotal = <?= (int) $subtotal ?>;
-    const shipping = <?= (int) $shipping ?>;
-    const pkgCostEl = document.getElementById('summaryPkgCost');
-    const grandEl   = document.getElementById('summaryGrandTotal');
-    const radios    = document.querySelectorAll('input[name="packaging_id"]');
-
-    function formatIdr(val) {
-        return 'Rp' + parseInt(val, 10).toLocaleString('id-ID');
-    }
-
-    radios.forEach(radio => {
-        radio.addEventListener('change', function () {
-            document.querySelectorAll('.eco-pkg-card').forEach(c => c.classList.remove('selected'));
-            this.closest('.eco-pkg-card')?.classList.add('selected');
-
-            const pkgCost = parseInt(this.dataset.cost || '0', 10);
-            if (pkgCostEl) pkgCostEl.textContent = formatIdr(pkgCost);
-            if (grandEl) grandEl.textContent = formatIdr(subtotal + shipping + pkgCost);
-        });
-    });
-})();
-</script>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

@@ -103,8 +103,9 @@ try {
     assertEquals('admin_qc', $qcAdmin['role'] ?? null, "Seed akun Admin QC (qc@thriftzone.id) memiliki role admin_qc");
     assertTrue(password_verify('password123', $qcAdmin['password'] ?? ''), "Password akun Admin QC cocok dengan 'password123'");
 
-    $pkgCount = (int) $db->query("SELECT COUNT(*) FROM eco_packaging_materials")->fetchColumn();
-    assertTrue($pkgCount >= 3, "Seed eco_packaging_materials minimal 3 kemasan ramah lingkungan");
+    $pkgRowActive = $db->query("SELECT name, unit_cost, stock_qty FROM eco_packaging_materials WHERE is_active = TRUE ORDER BY unit_cost ASC, id ASC LIMIT 1")->fetch();
+    assertEquals('Reused Inbound Box + Stiker ThriftZone', $pkgRowActive['name'] ?? null, "Seed eco_packaging_materials aktif menggunakan Reused Inbound Box + Stiker ThriftZone");
+    assertEquals(0.0, (float) ($pkgRowActive['unit_cost'] ?? -1), "Biaya Reused Inbound Box untuk Buyer gratis (Rp0)");
 
     $bmCount = (int) $db->query("SELECT COUNT(*) FROM eco_impact_benchmarks")->fetchColumn();
     assertTrue($bmCount >= 6, "Seed eco_impact_benchmarks minimal 6 benchmark dampak lingkungan");
@@ -165,10 +166,15 @@ try {
     $listedCheckBefore->execute([$v2ItemId]);
     assertEquals(0, (int) $listedCheckBefore->fetchColumn(), "V2: Barang PENDING_INBOUND tidak muncul di katalog LISTED");
 
-    // Step 2: Admin QC receives package, assigns Official Grading (90 -> Grade S) & Defect Pin, then publishes (LISTED)
+    // Step 2: Admin QC receives package (+1 reused box pool), assigns Official Grading (90 -> Grade S) & Defect Pin, then publishes (LISTED)
+    $poolBeforeRecv = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE is_active = TRUE AND unit_cost = 0 LIMIT 1")->fetchColumn();
     $db->prepare("UPDATE items SET consignment_status = 'IN_QC' WHERE id = ?")->execute([$v2ItemId]);
     $db->prepare("UPDATE consignment_inbounds SET inbound_status = 'RECEIVED_AT_HUB', received_at = NOW() WHERE item_id = ?")
        ->execute([$v2ItemId]);
+    $db->prepare("UPDATE eco_packaging_materials SET stock_qty = stock_qty + 1 WHERE is_active = TRUE AND unit_cost = 0")
+       ->execute();
+    $poolAfterRecv = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE is_active = TRUE AND unit_cost = 0 LIMIT 1")->fetchColumn();
+    assertEquals($poolBeforeRecv + 1, $poolAfterRecv, "V2: Paket inbound diterima di QC menambah stok Reused Packaging gudang (+1)");
 
     $gradeScore = 23 + 22 + 21 + 24; // 90 => Grade S
     $gradeCode  = calculateQcGrade($gradeScore);
@@ -199,15 +205,15 @@ try {
     $listedCheckBefore->execute([$v2ItemId]);
     assertEquals(1, (int) $listedCheckBefore->fetchColumn(), "V2: Barang tampil di katalog setelah lolos QC (LISTED)");
 
-    // Step 3: Buyer checks out with Eco-Packaging & Escrow Split Payout (20% commission)
-    $pkg = $db->query("SELECT id, unit_cost, stock_qty FROM eco_packaging_materials WHERE stock_qty > 0 ORDER BY id LIMIT 1")->fetch();
+    // Step 3: Buyer checks out with automatic Reused Packaging (Rp0) & Escrow Split Payout (20% commission)
+    $pkg = $db->query("SELECT id, unit_cost, stock_qty FROM eco_packaging_materials WHERE is_active = TRUE ORDER BY unit_cost ASC, id ASC LIMIT 1")->fetch();
     $pkgId          = (int) $pkg['id'];
     $pkgCost        = (int) round((float) $pkg['unit_cost']);
     $pkgStockBefore = (int) $pkg['stock_qty'];
 
     $db->prepare("UPDATE eco_packaging_materials SET stock_qty = stock_qty - 1 WHERE id = ?")->execute([$pkgId]);
     $pkgStockAfter = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE id = {$pkgId}")->fetchColumn();
-    assertEquals($pkgStockBefore - 1, $pkgStockAfter, "V2: Stok Eco-Packaging berkurang 1 saat checkout");
+    assertEquals($pkgStockBefore - 1, $pkgStockAfter, "V2: Stok Reused Packaging gudang berkurang 1 saat checkout");
 
     $itemSplit  = calculateCommissionSplit(200000, TZ_COMMISSION_RATE);
     $orderTotal = 200000 + TZ_DEFAULT_SHIPPING + $pkgCost;

@@ -159,9 +159,11 @@ include __DIR__ . '/includes/header.php';
                         </div>
                         <?php if (!empty($order['packaging_name'])): ?>
                             <div style="font-size:12px;color:#0f766e;">
-                                <i class="bi bi-leaf-fill"></i>
-                                Eco-Packaging: <strong><?= htmlspecialchars($order['packaging_name']) ?></strong>
-                                (Rp<?= number_format((float) $order['packaging_cost'], 0, ',', '.') ?>)
+                                <i class="bi bi-recycle"></i>
+                                Kemasan: <strong><?= htmlspecialchars($order['packaging_name']) ?></strong>
+                                (<?= (float) $order['packaging_cost'] > 0
+                                    ? 'Rp' . number_format((float) $order['packaging_cost'], 0, ',', '.')
+                                    : 'Gratis · Upcycled' ?>)
                             </div>
                         <?php endif; ?>
                         <?php if (!empty($order['eta']) && !$cancelled && !$isCompleted): ?>

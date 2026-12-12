@@ -103,10 +103,17 @@ try {
             )->execute([$itemId]);
         }
 
+        // Reuse Seller's inbound box/pouch into warehouse recycled packaging pool
+        $db->prepare(
+            "UPDATE eco_packaging_materials
+             SET stock_qty = stock_qty + 1
+             WHERE is_active = TRUE AND unit_cost = 0"
+        )->execute();
+
         $db->commit();
         echo json_encode([
             'success'            => true,
-            'message'            => 'Paket berhasil diterima di Gudang QC. Status berubah menjadi IN_QC.',
+            'message'            => 'Paket diterima di Gudang QC (IN_QC). Kemasan bekas inbound masuk ke stok Reused Packaging gudang.',
             'consignment_status' => 'IN_QC',
         ]);
         exit;
