@@ -91,11 +91,16 @@ include __DIR__ . '/includes/header.php';
         </div>
 
         <img
-            src="/assets/img/qris.png"
-            alt="QRIS Pembayaran"
+            src="/assets/img/qris.jpg?v=2"
+            alt="QRIS Resmi THRIFTZONE"
             id="qrisImg"
-            style="max-width:280px;margin-inline:auto;"
+            style="max-width:320px;margin-inline:auto;border:1px solid var(--color-border);"
         >
+        <div style="margin-top:8px;">
+            <a href="/assets/img/qris.jpg" download="QRIS-ThriftZone.jpg" style="font-size:12px;font-weight:600;">
+                <i class="bi bi-download"></i> Unduh Gambar QRIS
+            </a>
+        </div>
 
         <div style="margin-top:16px;font-size:13px;color:var(--color-gray);">
             Transfer <strong>TEPAT</strong> sejumlah:
