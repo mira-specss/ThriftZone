@@ -423,3 +423,25 @@ document.addEventListener('click', async function (e) {
         btn.innerHTML = prevHtml;
     }
 });
+
+
+/* Show / Hide Password toggle (login, register, change password) */
+document.addEventListener('click', function (e) {
+    const btn = e.target.closest('.password-toggle-btn');
+    if (!btn) return;
+
+    const wrap  = btn.closest('.password-field-wrap');
+    const input = wrap ? wrap.querySelector('input') : null;
+    if (!input) return;
+
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+    btn.title = show ? 'Sembunyikan password' : 'Tampilkan password';
+
+    const icon = btn.querySelector('i');
+    if (icon) {
+        icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+    }
+});

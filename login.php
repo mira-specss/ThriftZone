@@ -76,13 +76,24 @@ include __DIR__ . '/includes/header.php';
 
             <div class="form-group">
                 <label class="form-label" for="password">Password</label>
-                <input
-                    type="password"
-                    id="password" name="password"
-                    class="form-control"
-                    placeholder="Password kamu"
-                    required
-                >
+                <div class="password-field-wrap">
+                    <input
+                        type="password"
+                        id="password" name="password"
+                        class="form-control"
+                        placeholder="Password kamu"
+                        required
+                    >
+                    <button
+                        type="button"
+                        class="password-toggle-btn"
+                        aria-label="Tampilkan password"
+                        aria-pressed="false"
+                        title="Tampilkan password"
+                    >
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </div>
             </div>
 
             <button type="submit" class="btn btn-primary">Masuk</button>

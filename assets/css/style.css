@@ -3658,3 +3658,41 @@ a.profile-stat-box:hover {
     font-weight: 600;
     vertical-align: middle;
 }
+
+
+/* ── Password Visibility Toggle (Login / Register / Profile) ── */
+.password-field-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.password-field-wrap .form-control {
+    padding-right: 44px;
+}
+
+.password-toggle-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 34px;
+    height: 34px;
+    border: none;
+    background: transparent;
+    color: var(--color-gray);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    transition: color .15s, background .15s;
+}
+
+.password-toggle-btn:hover,
+.password-toggle-btn:focus-visible {
+    color: var(--color-teal);
+    background: #f0fdfa;
+    outline: none;
+}

@@ -268,7 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($postAction === 'update_profile') {
         $tab = 'settings';
 
-        $formProfile['name']                   = trim((string) ($_POST['name'] ?? ''));
+        $formProfile['name']                   = trim(preg_replace('/\s+/u', ' ', (string) ($_POST['name'] ?? '')));
         $formProfile['bio']                    = trim((string) ($_POST['bio'] ?? ''));
         $formProfile['city']                   = trim((string) ($_POST['city'] ?? ''));
         $formProfile['phone']                  = preg_replace('/[\s\-]+/', '', trim((string) ($_POST['phone'] ?? '')));
@@ -279,7 +279,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $formProfile['default_account_holder'] = trim((string) ($_POST['default_account_holder'] ?? ''));
         $removeAvatar                          = (($_POST['remove_avatar'] ?? '') === '1');
 
-        if (mb_strlen($formProfile['name']) < 2 || mb_strlen($formProfile['name']) > 100) {
+        if ($formProfile['name'] !== trim((string) ($viewer['name'] ?? ''))) {
+            // Name/store name changed: must stay unique, non-impersonating, and not use reserved brand words
+            $nameError = validateDisplayName($db, $formProfile['name'], $userId, $isAdminUser);
+            if ($nameError !== null) {
+                $profileErrors['name'] = $nameError;
+            }
+        } elseif (mb_strlen($formProfile['name']) < 2 || mb_strlen($formProfile['name']) > 100) {
             $profileErrors['name'] = 'Nama lengkap harus 2–100 karakter.';
         }
         if (mb_strlen($formProfile['bio']) > 300) {
@@ -370,7 +376,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: /profile.php?tab=settings');
                 exit;
             } catch (PDOException $e) {
-                $profileErrors['general'] = 'Gagal menyimpan perubahan profil. Silakan coba lagi.';
+                if (isUniqueViolation($e) && str_contains($e->getMessage(), 'uq_users_name_normalized')) {
+                    $profileErrors['name'] = 'Nama / nama toko ini baru saja digunakan akun lain. Silakan pilih nama lain.';
+                } else {
+                    $profileErrors['general'] = 'Gagal menyimpan perubahan profil. Silakan coba lagi.';
+                }
             }
         }
     } elseif ($postAction === 'change_password') {
@@ -1115,13 +1125,14 @@ include __DIR__ . '/includes/header.php';
                 <!-- Name & City -->
                 <div class="profile-two-col">
                     <div class="form-group">
-                        <label class="form-label" for="profName">Nama Lengkap <span style="color:var(--color-danger)">*</span></label>
+                        <label class="form-label" for="profName">Nama / Nama Toko <span style="color:var(--color-danger)">*</span></label>
                         <input
                             type="text" id="profName" name="name"
                             class="form-control <?= isset($profileErrors['name']) ? 'is-invalid' : '' ?>"
                             value="<?= htmlspecialchars($formProfile['name']) ?>"
                             maxlength="100" required
                         >
+                        <small class="text-muted" style="font-size:11px;">Unik &amp; tidak boleh sama dengan akun lain.</small>
                         <?php if (isset($profileErrors['name'])): ?>
                             <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($profileErrors['name']) ?></div>
                         <?php endif; ?>
@@ -1278,11 +1289,16 @@ include __DIR__ . '/includes/header.php';
 
                 <div class="form-group">
                     <label class="form-label" for="currPw">Password Saat Ini <span style="color:var(--color-danger)">*</span></label>
-                    <input
-                        type="password" id="currPw" name="current_password"
-                        class="form-control <?= isset($passwordErrors['current_password']) ? 'is-invalid' : '' ?>"
-                        required
-                    >
+                    <div class="password-field-wrap">
+                        <input
+                            type="password" id="currPw" name="current_password"
+                            class="form-control <?= isset($passwordErrors['current_password']) ? 'is-invalid' : '' ?>"
+                            required
+                        >
+                        <button type="button" class="password-toggle-btn" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
                     <?php if (isset($passwordErrors['current_password'])): ?>
                         <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($passwordErrors['current_password']) ?></div>
                     <?php endif; ?>
@@ -1290,11 +1306,16 @@ include __DIR__ . '/includes/header.php';
 
                 <div class="form-group">
                     <label class="form-label" for="newPw">Password Baru <span style="color:var(--color-danger)">*</span></label>
-                    <input
-                        type="password" id="newPw" name="new_password"
-                        class="form-control <?= isset($passwordErrors['new_password']) ? 'is-invalid' : '' ?>"
-                        minlength="6" required
-                    >
+                    <div class="password-field-wrap">
+                        <input
+                            type="password" id="newPw" name="new_password"
+                            class="form-control <?= isset($passwordErrors['new_password']) ? 'is-invalid' : '' ?>"
+                            minlength="6" required
+                        >
+                        <button type="button" class="password-toggle-btn" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
                     <?php if (isset($passwordErrors['new_password'])): ?>
                         <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($passwordErrors['new_password']) ?></div>
                     <?php endif; ?>
@@ -1302,11 +1323,16 @@ include __DIR__ . '/includes/header.php';
 
                 <div class="form-group">
                     <label class="form-label" for="confirmPw">Konfirmasi Password Baru <span style="color:var(--color-danger)">*</span></label>
-                    <input
-                        type="password" id="confirmPw" name="confirm_password"
-                        class="form-control <?= isset($passwordErrors['confirm_password']) ? 'is-invalid' : '' ?>"
-                        minlength="6" required
-                    >
+                    <div class="password-field-wrap">
+                        <input
+                            type="password" id="confirmPw" name="confirm_password"
+                            class="form-control <?= isset($passwordErrors['confirm_password']) ? 'is-invalid' : '' ?>"
+                            minlength="6" required
+                        >
+                        <button type="button" class="password-toggle-btn" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
                     <?php if (isset($passwordErrors['confirm_password'])): ?>
                         <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($passwordErrors['confirm_password']) ?></div>
                     <?php endif; ?>

@@ -348,6 +348,70 @@ function getCategorySubtypes(): array {
 }
 
 /**
+ * Anti-impersonation validation for a user's public display name / store name.
+ *
+ * Rules:
+ *   1. 3-60 characters, Latin letters/digits/space and . _ - ' & only
+ *      (blocks Cyrillic/Greek look-alike letters such as a Cyrillic "o").
+ *   2. Must be unique, case-insensitively and ignoring spaces/punctuation, so
+ *      "Bondandon", "bond andon" and "BONDANDON" are the same name.
+ *   3. Members cannot use brand / authority words (ThriftZone, Official, Admin, ...)
+ *      so nobody can pose as the platform or its official curators.
+ *
+ * @return string|null Indonesian error message, or null when the name is acceptable.
+ */
+function validateDisplayName(PDO $db, string $name, ?int $excludeUserId = null, bool $isStaff = false): ?string {
+    $name = trim(preg_replace('/\s+/u', ' ', $name));
+    $len  = mb_strlen($name);
+
+    if ($len < 3 || $len > 60) {
+        return 'Nama / nama toko harus 3-60 karakter.';
+    }
+    if (!preg_match('/^[\p{Latin}\p{N} .\'_\-&]+$/u', $name)) {
+        return 'Nama hanya boleh berisi huruf Latin, angka, spasi, serta tanda . _ - \' &.';
+    }
+    if (!preg_match('/[\p{L}\p{N}]{3,}/u', preg_replace('/[ .\'_\-&]/u', '', $name))) {
+        return 'Nama harus mengandung minimal 3 huruf atau angka.';
+    }
+
+    if (!$isStaff) {
+        // Fold common leet-speak (0->o, 1->i, 3->e, 4->a, 5->s, @->a, $->s) before checking brand words
+        $folded  = strtr(mb_strtolower($name), ['0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's', '@' => 'a', '$' => 's']);
+        $compact = preg_replace('/[^a-z]/', '', $folded);
+
+        foreach (['thriftzone', 'thriftzon', 'official', 'resmi'] as $brandWord) {
+            if (str_contains($compact, $brandWord)) {
+                return 'Nama tidak boleh memuat kata "' . $brandWord . '" karena dicadangkan untuk akun resmi ThriftZone.';
+            }
+        }
+        if (preg_match('/(^|[^a-z])(admin|administrator|support|staff|moderator|cs|qc)([^a-z]|$)/', $folded)) {
+            return 'Nama tidak boleh memuat kata admin, support, staff, moderator, CS, atau QC (dicadangkan untuk tim ThriftZone).';
+        }
+    }
+
+    $stmt = $db->prepare(
+        "SELECT 1 FROM users
+         WHERE lower(regexp_replace(name, '[^[:alnum:]]', '', 'g'))
+               = lower(regexp_replace(?::text, '[^[:alnum:]]', '', 'g'))
+           AND id <> ?
+         LIMIT 1"
+    );
+    $stmt->execute([$name, $excludeUserId ?? 0]);
+    if ($stmt->fetchColumn()) {
+        return 'Nama / nama toko ini sudah digunakan (atau terlalu mirip dengan akun lain). Silakan pilih nama lain.';
+    }
+
+    return null;
+}
+
+/**
+ * True when a PDOException is a PostgreSQL unique-constraint violation (SQLSTATE 23505).
+ */
+function isUniqueViolation(PDOException $e): bool {
+    return ($e->errorInfo[0] ?? $e->getCode()) === '23505';
+}
+
+/**
  * Adaptive Category-Based QC Rubric ("Managed Garage Sale").
  * Maps the 4 fixed numeric score columns (0..25 each) to category-specific
  * inspection pillars, defect pin types, default pin text, and dimension relevance.

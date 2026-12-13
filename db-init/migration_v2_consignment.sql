@@ -340,4 +340,29 @@ VALUES (
 )
 ON CONFLICT (email) DO NOTHING;
 
+-- ============================================================================
+-- BAGIAN D: ANTI-IMPERSONASI - NAMA TOKO / PROFIL WAJIB UNIK
+-- Kunci unik dinormalisasi: huruf kecil + hanya huruf/angka, sehingga
+-- "Bondandon", "bondandon", "Bond andon" dan "BONDANDON" dianggap SAMA.
+-- Duplikat lama dirapikan dulu (akun Admin QC atau akun tertua mempertahankan
+-- nama; akun lain diberi akhiran "(id)") agar pembuatan index tidak gagal.
+-- Idempoten: aman dijalankan berulang kali pada auto-deploy.
+-- ============================================================================
+WITH ranked AS (
+    SELECT id,
+           ROW_NUMBER() OVER (
+               PARTITION BY lower(regexp_replace(name, '[^[:alnum:]]', '', 'g'))
+               ORDER BY (role = 'admin_qc') DESC, id ASC
+           ) AS rn
+    FROM users
+)
+UPDATE users u
+SET name = left(u.name, 90) || ' (' || u.id || ')'
+FROM ranked r
+WHERE r.id = u.id
+  AND r.rn > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_name_normalized
+    ON users ((lower(regexp_replace(name, '[^[:alnum:]]', '', 'g'))));
+
 COMMIT;

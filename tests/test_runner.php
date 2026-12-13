@@ -445,6 +445,38 @@ try {
     $db->prepare("UPDATE messages SET is_read = TRUE WHERE id = ?")->execute([$msgId]);
     assertEquals(0, getUnreadMessageCount($db, $sellerId), "V2: Unread chat count Seller kembali 0 setelah dibaca");
 
+    // Step 8: Anti-impersonation - unique & normalized display/store names
+    $uniqIns = $db->prepare("INSERT INTO users (name, email, password) VALUES (?, ?, 'x') RETURNING id");
+    $uniqIns->execute(['Toko Uji Unik', 'toko_uji_unik@example.com']);
+    $uniqId = (int) $uniqIns->fetchColumn();
+
+    assertTrue(validateDisplayName($db, 'Toko Uji Unik') !== null, "Nama Toko: nama persis sama ditolak");
+    assertTrue(validateDisplayName($db, 'toko uji unik') !== null, "Nama Toko: beda huruf besar/kecil ditolak");
+    assertTrue(validateDisplayName($db, 'TOKOUJIUNIK') !== null, "Nama Toko: tanpa spasi ditolak");
+    assertTrue(validateDisplayName($db, 'Toko-Uji.Unik') !== null, "Nama Toko: beda tanda baca ditolak");
+    assertTrue(validateDisplayName($db, 'Toko Uji Unik', $uniqId) === null, "Nama Toko: pemilik sendiri boleh menyimpan nama yang sama");
+    assertTrue(validateDisplayName($db, 'Toko Baru Mandiri') === null, "Nama Toko: nama unik diterima");
+    assertTrue(validateDisplayName($db, "B\u{043E}ndandon Store") !== null, "Nama Toko: huruf Cyrillic penyamar ditolak");
+    assertTrue(validateDisplayName($db, 'ab') !== null, "Nama Toko: terlalu pendek ditolak");
+    assertTrue(validateDisplayName($db, 'ThriftZone Official Store') !== null, "Nama Toko: kata ThriftZone & Official dicadangkan");
+    assertTrue(validateDisplayName($db, 'Thr1ft Z0ne Shop') !== null, "Nama Toko: variasi leet-speak ThriftZone ditolak");
+    assertTrue(validateDisplayName($db, 'Toko Resmi Budi') !== null, "Nama Toko: kata 'resmi' dicadangkan");
+    assertTrue(validateDisplayName($db, 'Admin Preloved') !== null, "Nama Toko: kata admin dicadangkan untuk member");
+    assertTrue(validateDisplayName($db, 'Radmin Garage') === null, "Nama Toko: kata 'admin' di tengah kata lain tidak salah blokir");
+    assertTrue(validateDisplayName($db, 'ThriftZone Official Curator', null, true) === null, "Nama Toko: staf/admin QC dikecualikan dari kata terlarang");
+
+    // Database-level guarantee (cannot be bypassed even if app validation is skipped)
+    $db->exec('SAVEPOINT uniq_sp');
+    $dbBlocked = false;
+    try {
+        $db->prepare("INSERT INTO users (name, email, password) VALUES (?, ?, 'x')")
+           ->execute(['  toko   UJI unik ', 'dup_attempt@example.com']);
+    } catch (PDOException $e) {
+        $dbBlocked = isUniqueViolation($e);
+    }
+    $db->exec('ROLLBACK TO SAVEPOINT uniq_sp');
+    assertTrue($dbBlocked, "Nama Toko: PostgreSQL unique index menolak duplikat nama meski validasi aplikasi dilewati");
+
     $db->rollBack();
 
 } catch (Throwable $e) {

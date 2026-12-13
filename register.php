@@ -6,6 +6,7 @@
 
 session_start();
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/v2_helpers.php';
 
 // Already logged in? Go home.
 if (isset($_SESSION['user_id'])) {
@@ -18,15 +19,12 @@ $errors    = [];
 $old       = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $old['name']  = trim($_POST['name']  ?? '');
+    $old['name']  = trim(preg_replace('/\s+/u', ' ', (string) ($_POST['name'] ?? '')));
     $old['email'] = trim($_POST['email'] ?? '');
     $password     = $_POST['password']   ?? '';
     $confirm      = $_POST['confirm']    ?? '';
 
     // ── Server-side validation ──────────────────────────────
-    if (mb_strlen($old['name']) < 2) {
-        $errors['name'] = 'Nama minimal 2 karakter.';
-    }
     if (!filter_var($old['email'], FILTER_VALIDATE_EMAIL)) {
         $errors['email'] = 'Email tidak valid.';
     }
@@ -37,10 +35,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['confirm'] = 'Konfirmasi password tidak cocok.';
     }
 
+    try {
+        $db = getDB();
+
+        // Display name / store name must be unique & non-impersonating
+        $nameError = validateDisplayName($db, $old['name']);
+        if ($nameError !== null) {
+            $errors['name'] = $nameError;
+        }
+    } catch (PDOException $e) {
+        $errors['general'] = 'Terjadi kesalahan. Silakan coba lagi.';
+    }
+
     if (empty($errors)) {
         try {
-            $db = getDB();
-
             // Check duplicate email
             $stmt = $db->prepare('SELECT id FROM users WHERE email = ?');
             $stmt->execute([$old['email']]);
@@ -63,7 +71,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
         } catch (PDOException $e) {
-            $errors['general'] = 'Terjadi kesalahan. Silakan coba lagi.';
+            // Race condition: another registration took the same name/email a moment ago
+            if (isUniqueViolation($e) && str_contains($e->getMessage(), 'uq_users_name_normalized')) {
+                $errors['name'] = 'Nama / nama toko ini baru saja digunakan akun lain. Silakan pilih nama lain.';
+            } elseif (isUniqueViolation($e)) {
+                $errors['email'] = 'Email sudah digunakan.';
+            } else {
+                $errors['general'] = 'Terjadi kesalahan. Silakan coba lagi.';
+            }
         }
     }
 }
@@ -84,15 +99,17 @@ include __DIR__ . '/includes/header.php';
 
             <!-- Name -->
             <div class="form-group">
-                <label class="form-label" for="name">Nama Lengkap</label>
+                <label class="form-label" for="name">Nama / Nama Toko</label>
                 <input
                     type="text"
                     id="name" name="name"
                     class="form-control <?= isset($errors['name']) ? 'is-invalid' : '' ?>"
                     value="<?= htmlspecialchars($old['name'] ?? '') ?>"
-                    placeholder="Nama kamu"
+                    placeholder="Nama kamu atau nama tokomu"
+                    maxlength="60"
                     required
                 >
+                <small class="text-muted" style="font-size:11px;">Nama bersifat unik &amp; tidak bisa sama dengan akun lain agar pembeli tidak salah toko.</small>
                 <?php if (isset($errors['name'])): ?>
                     <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['name']) ?></div>
                 <?php endif; ?>
@@ -117,13 +134,24 @@ include __DIR__ . '/includes/header.php';
             <!-- Password -->
             <div class="form-group">
                 <label class="form-label" for="password">Password</label>
-                <input
-                    type="password"
-                    id="password" name="password"
-                    class="form-control <?= isset($errors['password']) ? 'is-invalid' : '' ?>"
-                    placeholder="Minimal 6 karakter"
-                    required
-                >
+                <div class="password-field-wrap">
+                    <input
+                        type="password"
+                        id="password" name="password"
+                        class="form-control <?= isset($errors['password']) ? 'is-invalid' : '' ?>"
+                        placeholder="Minimal 6 karakter"
+                        required
+                    >
+                    <button
+                        type="button"
+                        class="password-toggle-btn"
+                        aria-label="Tampilkan password"
+                        aria-pressed="false"
+                        title="Tampilkan password"
+                    >
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </div>
                 <?php if (isset($errors['password'])): ?>
                     <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['password']) ?></div>
                 <?php endif; ?>
@@ -132,13 +160,24 @@ include __DIR__ . '/includes/header.php';
             <!-- Confirm Password -->
             <div class="form-group">
                 <label class="form-label" for="confirm">Konfirmasi Password</label>
-                <input
-                    type="password"
-                    id="confirm" name="confirm"
-                    class="form-control <?= isset($errors['confirm']) ? 'is-invalid' : '' ?>"
-                    placeholder="Ulangi password"
-                    required
-                >
+                <div class="password-field-wrap">
+                    <input
+                        type="password"
+                        id="confirm" name="confirm"
+                        class="form-control <?= isset($errors['confirm']) ? 'is-invalid' : '' ?>"
+                        placeholder="Ulangi password"
+                        required
+                    >
+                    <button
+                        type="button"
+                        class="password-toggle-btn"
+                        aria-label="Tampilkan konfirmasi password"
+                        aria-pressed="false"
+                        title="Tampilkan konfirmasi password"
+                    >
+                        <i class="bi bi-eye"></i>
+                    </button>
+                </div>
                 <?php if (isset($errors['confirm'])): ?>
                     <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['confirm']) ?></div>
                 <?php endif; ?>
