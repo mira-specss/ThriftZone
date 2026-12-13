@@ -52,7 +52,7 @@
     </div>
 
     <div class="footer-bottom">
-        <p>&copy; <?= date('Y') ?> ThriftZone. Dibuat dengan ♻️ untuk bumi yang lebih baik.</p>
+        <p>&copy; <?= date('Y') ?> ThriftZone. Platform preloved terverifikasi QC untuk ekonomi sirkular.</p>
     </div>
 </footer>
 

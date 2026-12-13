@@ -245,7 +245,7 @@ include __DIR__ . '/includes/header.php';
     <!-- Filter Tabs -->
     <div class="qc-tabs mb-3">
         <a href="/admin_orders.php?tab=actionable" class="qc-tab <?= $tab === 'actionable' ? 'active' : '' ?>">
-            <i class="bi bi-lightning-fill"></i> Antrean Aktif (<?= $kpi['Verify Payment'] + $kpi['Paid'] + $kpi['Packed'] + $kpi['Shipped'] ?>)
+            <i class="bi bi-list-task"></i> Antrean Aktif (<?= $kpi['Verify Payment'] + $kpi['Paid'] + $kpi['Packed'] + $kpi['Shipped'] ?>)
         </a>
         <a href="/admin_orders.php?tab=verify" class="qc-tab <?= $tab === 'verify' ? 'active' : '' ?>">
             <i class="bi bi-qr-code-scan"></i> Verifikasi QRIS (<?= $kpi['Verify Payment'] ?>)

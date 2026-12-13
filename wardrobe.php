@@ -617,7 +617,7 @@ include __DIR__ . '/includes/header.php';
             <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
                 <button type="button" class="btn btn-secondary btn-sm" id="cancelRethriftBtn">Batal</button>
                 <button type="submit" class="btn btn-primary btn-sm" id="confirmRethriftBtn">
-                    <i class="bi bi-lightning-charge-fill"></i> Konfirmasi 1-Click Re-Thrift
+                    <i class="bi bi-arrow-repeat"></i> Konfirmasi 1-Click Re-Thrift
                 </button>
             </div>
         </form>

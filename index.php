@@ -62,13 +62,13 @@ include __DIR__ . '/includes/header.php';
             <?php unset($_SESSION['flash']); ?>
         <?php endif; ?>
 
-        <h2 class="section-title"><i class="bi bi-lightning-charge-fill" style="color:var(--color-amber)"></i> Barang Terbaru Lolos QC</h2>
+        <h2 class="section-title">Barang Terbaru Lolos QC</h2>
 
         <?php if (empty($items)): ?>
             <div class="empty-state">
                 <i class="bi bi-box-open"></i>
                 <h3>Belum ada barang tayang</h3>
-                <p>Import <code>database.sql</code> &amp; <code>migration_v2_consignment.sql</code>, atau titip jual barangmu untuk diverifikasi QC!</p>
+                <p>Jual barangmu untuk diverifikasi QC!</p>
                 <a href="/sell.php" class="btn btn-primary mt-2">Titip Jual Sekarang</a>
             </div>
         <?php else: ?>
