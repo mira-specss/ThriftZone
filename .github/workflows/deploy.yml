@@ -32,3 +32,4 @@ jobs:
             cd /home/${{ secrets.SERVER_USERNAME }}/thriftzone
             mkdir -p uploads && chmod -R 777 uploads || true
             docker compose up -d --build
+            docker compose exec -T db sh -c 'until pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done; psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-init/migration_v2_consignment.sql
