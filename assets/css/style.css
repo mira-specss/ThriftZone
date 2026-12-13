@@ -3642,3 +3642,19 @@ a.profile-stat-box:hover {
         max-width: 86%;
     }
 }
+
+
+/* ── Adaptive QC Rubric Chip ── */
+.qc-rubric-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 8px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #ccfbf1;
+    color: #0f766e;
+    font-size: 11px;
+    font-weight: 600;
+    vertical-align: middle;
+}

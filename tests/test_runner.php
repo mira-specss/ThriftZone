@@ -70,6 +70,21 @@ $meceSubtypes = getCategorySubtypes();
 assertEquals(6, count($meceSubtypes), "Kurasi MECE memiliki 6 grup sub-tipe kategori");
 assertTrue(in_array('PC & Komponen', $meceSubtypes[2] ?? [], true), "Kategori 2 (Electronics & PC) memiliki sub-tipe PC & Komponen");
 
+// 8. Unit Test V2: Adaptive Category-Based QC Rubric (Garage Sale model)
+$rubricElec = getQcRubric(2);
+assertEquals('Tes Fungsi & Performa', $rubricElec['pillars']['p2'], "Rubrik Electronics & PC memakai pilar Tes Fungsi & Performa");
+assertEquals('hide', $rubricElec['dimension_mode'], "Rubrik Electronics & PC menyembunyikan input dimensi cm");
+assertTrue(in_array('Baut Hilang / Longgar', $rubricElec['defect_types'], true), "Rubrik Electronics & PC memiliki jenis cacat Baut Hilang / Longgar");
+$rubricFashion = getQcRubric(1);
+assertEquals('show', $rubricFashion['dimension_mode'], "Rubrik Fashion menampilkan input dimensi cm");
+assertTrue(in_array('Jahitan Lepas', $rubricFashion['defect_types'], true), "Rubrik Fashion memiliki jenis cacat Jahitan Lepas");
+assertEquals('optional', getQcRubric(3)['dimension_mode'], "Rubrik Home & Living menjadikan dimensi cm opsional");
+assertEquals('other', getQcRubric(999)['key'], "Kategori tidak dikenal fallback ke rubrik Other (Garage Sale umum)");
+for ($rc = 1; $rc <= 6; $rc++) {
+    $rb = getQcRubric($rc);
+    assertTrue(count($rb['pillars']) === 4 && in_array($rb['default_defect'], $rb['defect_types'], true), "Rubrik kategori {$rc} lengkap (4 pilar & default defect valid)");
+}
+
 echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
 // Menguji file config/db.php agar dipastikan tidak error saat dimuat

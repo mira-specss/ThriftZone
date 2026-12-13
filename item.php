@@ -80,6 +80,7 @@ $pageTitle    = $item['title'];
 $hasGrading   = !empty($item['assigned_grade']);
 $gradeMeta    = $hasGrading ? getGradeMeta($item['assigned_grade']) : null;
 $consignMeta  = getConsignmentStatusMeta($item['consignment_status']);
+$qcRubric     = getQcRubric((int) $item['category_id']);
 $canPurchase  = ($item['consignment_status'] === 'LISTED' && (int) $item['is_sold'] === 0);
 
 // Check if item is in wishlist (for logged-in users)
@@ -275,6 +276,7 @@ include __DIR__ . '/includes/header.php';
                 <div>
                     <div style="font-size:12px;font-weight:700;color:var(--color-teal);text-transform:uppercase;letter-spacing:.4px;">
                         <i class="bi bi-shield-fill-check"></i> Laporan Official Condition Grading
+                        <span class="qc-rubric-chip" style="text-transform:none;letter-spacing:0;"><?= htmlspecialchars($qcRubric['name']) ?></span>
                     </div>
                     <div style="font-size:12px;color:var(--color-gray);">
                         <?= htmlspecialchars($gradeMeta['desc']) ?>
@@ -289,17 +291,17 @@ include __DIR__ . '/includes/header.php';
             <div class="qc-bars-grid">
                 <?php
                     $metrics = [
-                        ['label' => 'Fisik & Warna',     'val' => (int) $item['color_score']],
-                        ['label' => 'Struktur / Fungsi', 'val' => (int) $item['stitching_score']],
-                        ['label' => 'Kebersihan',        'val' => (int) $item['stain_score']],
-                        ['label' => 'Kelengkapan',       'val' => (int) $item['tag_completeness_score']],
+                        ['label' => $qcRubric['pillars_short'][0], 'val' => (int) $item['color_score']],
+                        ['label' => $qcRubric['pillars_short'][1], 'val' => (int) $item['stitching_score']],
+                        ['label' => $qcRubric['pillars_short'][2], 'val' => (int) $item['stain_score']],
+                        ['label' => $qcRubric['pillars_short'][3], 'val' => (int) $item['tag_completeness_score']],
                     ];
                     foreach ($metrics as $m):
                         $pct = min(100, (int) round(($m['val'] / 25) * 100));
                 ?>
                 <div class="qc-bar-item">
                     <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                        <span><?= $m['label'] ?></span>
+                        <span><?= htmlspecialchars($m['label']) ?></span>
                         <strong><?= $m['val'] ?>/25</strong>
                     </div>
                     <div class="qc-bar-track">

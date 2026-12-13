@@ -348,6 +348,125 @@ function getCategorySubtypes(): array {
 }
 
 /**
+ * Adaptive Category-Based QC Rubric ("Managed Garage Sale").
+ * Maps the 4 fixed numeric score columns (0..25 each) to category-specific
+ * inspection pillars, defect pin types, default pin text, and dimension relevance.
+ *
+ * Column mapping (DB schema unchanged):
+ *   p1 => color_score | p2 => stitching_score | p3 => stain_score | p4 => tag_completeness_score
+ *
+ * dimension_mode: 'show' (fashion), 'optional' (home & living), 'hide' (everything else)
+ */
+function getQcRubric(?int $categoryId): array {
+    $rubrics = [
+        1 => [ // Fashion
+            'key'            => 'fashion',
+            'name'           => 'Fashion',
+            'pillars'        => [
+                'p1' => 'Ketajaman Warna & Bahan',
+                'p2' => 'Kerapian Jahitan & Struktur',
+                'p3' => 'Kebersihan / Bebas Noda',
+                'p4' => 'Kelengkapan Tag, Kancing & Resleting',
+            ],
+            'pillars_short'  => ['Warna & Bahan', 'Jahitan & Struktur', 'Bebas Noda', 'Kelengkapan Tag'],
+            'defect_types'   => ['Noda', 'Jahitan Lepas', 'Lubang / Sobek', 'Warna Pudar', 'Kancing / Resleting', 'Pilling / Berbulu', 'Lainnya'],
+            'default_defect' => 'Noda',
+            'pin_hint'       => 'noda, jahitan lepas, lubang, atau minus pemakaian',
+            'summary_hint'   => 'Contoh: Sudah di-steam steril, warna masih pekat, ukuran LD aktual 54 cm.',
+            'dimension_mode' => 'show',
+            'dimension_hint' => 'Ukur lebar (lingkar dada / bahu) & panjang pakaian',
+        ],
+        2 => [ // Electronics & PC
+            'key'            => 'electronics',
+            'name'           => 'Electronics & PC',
+            'pillars'        => [
+                'p1' => 'Kondisi Fisik & Bodi',
+                'p2' => 'Tes Fungsi & Performa',
+                'p3' => 'Kebersihan, Port & Konektor',
+                'p4' => 'Kelengkapan (Box, Kabel, Manual, Part)',
+            ],
+            'pillars_short'  => ['Fisik & Bodi', 'Fungsi & Performa', 'Port & Konektor', 'Kelengkapan'],
+            'defect_types'   => ['Baret / Dent Bodi', 'Baut Hilang / Longgar', 'Debu / Oksidasi', 'Port / Pin Minus', 'Layar / Pixel Minus', 'Baterai Menurun', 'Aksesoris Kurang', 'Lainnya'],
+            'default_defect' => 'Baret / Dent Bodi',
+            'pin_hint'       => 'baret bodi, baut longgar, port atau pin minus, dan minus fisik lainnya',
+            'summary_hint'   => 'Contoh: Lolos POST & stress test 30 menit, semua slot & port berfungsi normal, tanpa pin bengkok.',
+            'dimension_mode' => 'hide',
+            'dimension_hint' => '',
+        ],
+        3 => [ // Home & Living
+            'key'            => 'home',
+            'name'           => 'Home & Living',
+            'pillars'        => [
+                'p1' => 'Kondisi Fisik & Permukaan',
+                'p2' => 'Fungsi & Kekokohan Struktur',
+                'p3' => 'Kebersihan & Higienitas',
+                'p4' => 'Kelengkapan Part & Panduan',
+            ],
+            'pillars_short'  => ['Fisik & Permukaan', 'Fungsi & Struktur', 'Kebersihan', 'Kelengkapan Part'],
+            'defect_types'   => ['Goresan / Lecet', 'Retak / Penyok', 'Noda / Karat', 'Bagian Longgar', 'Part Tidak Lengkap', 'Lainnya'],
+            'default_defect' => 'Goresan / Lecet',
+            'pin_hint'       => 'goresan, retak, karat, bagian longgar, atau part yang kurang',
+            'summary_hint'   => 'Contoh: Seluruh fungsi normal, permukaan bersih, kaki meja kokoh, baut lengkap.',
+            'dimension_mode' => 'optional',
+            'dimension_hint' => 'Opsional: lebar (L) & panjang (P) barang dalam cm',
+        ],
+        4 => [ // Hobbies & Collectibles
+            'key'            => 'hobbies',
+            'name'           => 'Hobbies & Collectibles',
+            'pillars'        => [
+                'p1' => 'Kondisi Fisik, Cat & Detail',
+                'p2' => 'Sendi / Mekanisme / Fungsi',
+                'p3' => 'Kebersihan & Keutuhan Koleksi',
+                'p4' => 'Kelengkapan Box, Part & Sertifikat',
+            ],
+            'pillars_short'  => ['Fisik, Cat & Detail', 'Sendi & Mekanisme', 'Keutuhan Koleksi', 'Box & Kelengkapan'],
+            'defect_types'   => ['Cat Terkelupas / Pudar', 'Sendi / Part Longgar', 'Goresan / Lipatan', 'Box Penyok / Tanpa Box', 'Part Hilang', 'Lainnya'],
+            'default_defect' => 'Goresan / Lipatan',
+            'pin_hint'       => 'cat terkelupas, sendi longgar, lipatan, atau part yang hilang',
+            'summary_hint'   => 'Contoh: Segel box utuh, cat mulus tanpa chipping, seluruh sendi masih kencang, lengkap dengan stand.',
+            'dimension_mode' => 'hide',
+            'dimension_hint' => '',
+        ],
+        5 => [ // Sports & Outdoor
+            'key'            => 'sports',
+            'name'           => 'Sports & Outdoor',
+            'pillars'        => [
+                'p1' => 'Kondisi Fisik & Material',
+                'p2' => 'Kekuatan Struktur & Keamanan Pakai',
+                'p3' => 'Kebersihan & Kondisi Bahan',
+                'p4' => 'Kelengkapan Part & Aksesoris',
+            ],
+            'pillars_short'  => ['Fisik & Material', 'Struktur & Keamanan', 'Kebersihan', 'Kelengkapan Part'],
+            'defect_types'   => ['Lecet / Baret Pakai', 'Aus / Grip Menipis', 'Jahitan / Lem Terbuka', 'Karat / Oksidasi', 'Pengunci / Pengait Minus', 'Lainnya'],
+            'default_defect' => 'Lecet / Baret Pakai',
+            'pin_hint'       => 'lecet pemakaian, grip menipis, karat, atau jahitan/lem yang terbuka',
+            'summary_hint'   => 'Contoh: Rangka kokoh tanpa retak, grip masih tebal, semua pengunci berfungsi, lengkap dengan tas.',
+            'dimension_mode' => 'hide',
+            'dimension_hint' => '',
+        ],
+        6 => [ // Other (Garage Sale umum)
+            'key'            => 'other',
+            'name'           => 'Other',
+            'pillars'        => [
+                'p1' => 'Kondisi Fisik & Tampilan',
+                'p2' => 'Fungsi & Kelayakan Pakai',
+                'p3' => 'Kebersihan Barang',
+                'p4' => 'Kelengkapan Box & Aksesoris',
+            ],
+            'pillars_short'  => ['Fisik & Tampilan', 'Fungsi & Kelayakan', 'Kebersihan', 'Kelengkapan'],
+            'defect_types'   => ['Goresan / Lecet', 'Penyok / Retak', 'Noda / Kotoran', 'Bagian Longgar', 'Kelengkapan Kurang', 'Lainnya'],
+            'default_defect' => 'Goresan / Lecet',
+            'pin_hint'       => 'goresan, penyok, noda, bagian longgar, atau minus lainnya',
+            'summary_hint'   => 'Contoh: Berfungsi normal, tampilan bersih, lengkap dengan box dan aksesoris bawaan.',
+            'dimension_mode' => 'hide',
+            'dimension_hint' => '',
+        ],
+    ];
+
+    return $rubrics[$categoryId ?? 6] ?? $rubrics[6];
+}
+
+/**
  * Counts unread direct messages for the specified user.
  */
 function getUnreadMessageCount(PDO $db, int $userId): int {

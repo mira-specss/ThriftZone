@@ -5,7 +5,9 @@
  * Features:
  *   - Inbound package reception (PENDING_INBOUND -> IN_QC)
  *   - Official Condition Grading (0..25 x 4 -> auto total_score & Grade S/A/B/C)
- *   - Actual physical measurement input (width & length in cm)
+ *     with an Adaptive Category-Based Rubric (getQcRubric): pillar labels, defect types,
+ *     and dimension input relevance adapt to the item's category (Garage Sale model)
+ *   - Optional physical measurement input (width & length in cm) for Fashion / Home & Living
  *   - Interactive Defect Pinpointing directly on product photo (coord_x%, coord_y%)
  *   - Approve & Publish (LISTED) or Reject (REJECTED)
  */
@@ -59,7 +61,7 @@ $whereClause = match ($tab) {
 $queueStmt = $db->query(
     "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count, i.size, i.target,
             i.\"condition\", i.description, i.consignment_status, i.is_sold, i.created_at,
-            c.name AS category_name, i.subtype,
+            i.category_id, c.name AS category_name, i.subtype,
             u.name AS seller_name, u.email AS seller_email,
             ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
             ci.received_at, ci.warehouse_notes,
@@ -98,7 +100,7 @@ if ($inspectId > 0) {
         $oneStmt = $db->prepare(
             'SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count, i.size, i.target,
                     i."condition", i.description, i.consignment_status, i.is_sold, i.created_at,
-                    c.name AS category_name, i.subtype,
+                    i.category_id, c.name AS category_name, i.subtype,
                     u.name AS seller_name, u.email AS seller_email,
                     ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
                     ci.received_at, ci.warehouse_notes,
@@ -286,6 +288,12 @@ include __DIR__ . '/includes/header.php';
                     $defWidth   = ($selectedItem['actual_width_cm']  !== null && (float) $selectedItem['actual_width_cm']  > 0) ? (float) $selectedItem['actual_width_cm']  : '';
                     $defLength  = ($selectedItem['actual_length_cm'] !== null && (float) $selectedItem['actual_length_cm'] > 0) ? (float) $selectedItem['actual_length_cm'] : '';
                     $isSold     = ($selectedItem['consignment_status'] === 'SOLD' || (int) $selectedItem['is_sold'] === 1);
+                    $rubric     = getQcRubric((int) $selectedItem['category_id']);
+                    $dimMode    = $rubric['dimension_mode'];
+                    if ($dimMode === 'hide') {
+                        $defWidth  = '';
+                        $defLength = '';
+                    }
                 ?>
 
                 <!-- Item Inspector Header -->
@@ -352,7 +360,7 @@ include __DIR__ . '/includes/header.php';
                             1. Defect Pinpointing (Klik Foto)
                         </h3>
                         <p class="text-muted" style="font-size:12px;margin-bottom:10px;">
-                            Klik titik mana saja pada foto produk untuk menandai posisi noda, jahitan lepas, atau minus minor.
+                            Klik titik mana saja pada foto produk untuk menandai posisi <?= htmlspecialchars($rubric['pin_hint']) ?>.
                         </p>
 
                         <div class="defect-canvas-wrap" id="qcPhotoCanvas" title="Klik pada foto untuk menambah Defect Pin">
@@ -398,7 +406,8 @@ include __DIR__ . '/includes/header.php';
                     <div>
                         <h3 class="qc-subhead">
                             <i class="bi bi-award-fill" style="color:var(--color-teal)"></i>
-                            2. Official Condition Grading &amp; Ukuran Aktual
+                            2. Official Condition Grading
+                            <span class="qc-rubric-chip"><i class="bi bi-clipboard2-pulse"></i> Rubrik <?= htmlspecialchars($rubric['name']) ?></span>
                         </h3>
 
                         <!-- Live Grade Scoreboard -->
@@ -418,7 +427,7 @@ include __DIR__ . '/includes/header.php';
                         <form id="qcGradingForm" data-item-id="<?= $selectedItem['id'] ?>">
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Kondisi Fisik &amp; Warna (0–25)</span>
+                                    <span><?= htmlspecialchars($rubric['pillars']['p1']) ?> (0–25)</span>
                                     <strong id="valColor"><?= $defColor ?></strong>
                                 </label>
                                 <input type="range" id="color_score" min="0" max="25" value="<?= $defColor ?>" class="qc-range">
@@ -426,7 +435,7 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Struktur / Jahitan / Fungsi (0–25)</span>
+                                    <span><?= htmlspecialchars($rubric['pillars']['p2']) ?> (0–25)</span>
                                     <strong id="valStitch"><?= $defStitch ?></strong>
                                 </label>
                                 <input type="range" id="stitching_score" min="0" max="25" value="<?= $defStitch ?>" class="qc-range">
@@ -434,7 +443,7 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Kebersihan / Bebas Noda (0–25)</span>
+                                    <span><?= htmlspecialchars($rubric['pillars']['p3']) ?> (0–25)</span>
                                     <strong id="valStain"><?= $defStain ?></strong>
                                 </label>
                                 <input type="range" id="stain_score" min="0" max="25" value="<?= $defStain ?>" class="qc-range">
@@ -442,31 +451,38 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Kelengkapan Box / Tag / Aksesori (0–25)</span>
+                                    <span><?= htmlspecialchars($rubric['pillars']['p4']) ?> (0–25)</span>
                                     <strong id="valTag"><?= $defTag ?></strong>
                                 </label>
                                 <input type="range" id="tag_completeness_score" min="0" max="25" value="<?= $defTag ?>" class="qc-range">
                             </div>
 
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;">
-                                <div class="form-group mb-1">
-                                    <label class="form-label" for="actual_width_cm">Lebar Aktual (cm &middot; Opsional)</label>
-                                    <input type="number" step="0.5" min="0" max="999.9" id="actual_width_cm"
-                                           class="form-control" value="<?= htmlspecialchars((string) $defWidth) ?>"
-                                           placeholder="Opsional (untuk fashion)">
+                            <?php if ($dimMode !== 'hide'): ?>
+                            <div style="margin-top:14px;">
+                                <div class="text-muted" style="font-size:12px;margin-bottom:6px;">
+                                    <i class="bi bi-rulers"></i> <?= htmlspecialchars($rubric['dimension_hint']) ?>
                                 </div>
-                                <div class="form-group mb-1">
-                                    <label class="form-label" for="actual_length_cm">Panjang Aktual (cm &middot; Opsional)</label>
-                                    <input type="number" step="0.5" min="0" max="999.9" id="actual_length_cm"
-                                           class="form-control" value="<?= htmlspecialchars((string) $defLength) ?>"
-                                           placeholder="Opsional (untuk fashion)">
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                                    <div class="form-group mb-1">
+                                        <label class="form-label" for="actual_width_cm">Lebar Aktual (cm<?= $dimMode === 'optional' ? ' &middot; Opsional' : '' ?>)</label>
+                                        <input type="number" step="0.5" min="0" max="999.9" id="actual_width_cm"
+                                               class="form-control" value="<?= htmlspecialchars((string) $defWidth) ?>"
+                                               placeholder="<?= $dimMode === 'optional' ? 'Opsional' : 'cm' ?>">
+                                    </div>
+                                    <div class="form-group mb-1">
+                                        <label class="form-label" for="actual_length_cm">Panjang Aktual (cm<?= $dimMode === 'optional' ? ' &middot; Opsional' : '' ?>)</label>
+                                        <input type="number" step="0.5" min="0" max="999.9" id="actual_length_cm"
+                                               class="form-control" value="<?= htmlspecialchars((string) $defLength) ?>"
+                                               placeholder="<?= $dimMode === 'optional' ? 'Opsional' : 'cm' ?>">
+                                    </div>
                                 </div>
                             </div>
+                            <?php endif; ?>
 
                             <div class="form-group mt-1">
                                 <label class="form-label" for="qc_summary">Ringkasan Laporan QC (Tampil ke Pembeli)</label>
                                 <textarea id="qc_summary" class="form-control" rows="3"
-                                          placeholder="Contoh: Sudah di-steam steril, warna masih pekat, ukuran LD aktual 54cm."><?= htmlspecialchars($selectedItem['qc_summary'] ?? '') ?></textarea>
+                                          placeholder="<?= htmlspecialchars($rubric['summary_hint']) ?>"><?= htmlspecialchars($selectedItem['qc_summary'] ?? '') ?></textarea>
                             </div>
 
                             <button type="submit" id="approveQcBtn" class="btn btn-primary" style="width:100%;" <?= $isSold ? 'disabled' : '' ?>>
@@ -506,16 +522,8 @@ include __DIR__ . '/includes/header.php';
 <script>
 (function () {
     const itemId = <?= (int) $selectedItem['id'] ?>;
-    const defectTypes = [
-        'Noda',
-        'Jahitan Lepas',
-        'Warna Pudar',
-        'Lubang Kecil',
-        'Pilling / Berbulu',
-        'Goresan / Lecet',
-        'Resleting / Kancing',
-        'Lainnya'
-    ];
+    const defectTypes   = <?= json_encode($rubric['defect_types'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    const defaultDefect = <?= json_encode($rubric['default_defect'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 
     // Pre-load existing pins from DB
     let pins = <?= json_encode(array_map(fn($p) => [
@@ -599,7 +607,8 @@ include __DIR__ . '/includes/header.php';
             const card = document.createElement('div');
             card.className = 'defect-pin-editor-row';
 
-            const typeOptions = defectTypes.map(t =>
+            const knownTypes = defectTypes.includes(pin.defect_type) ? defectTypes : [pin.defect_type, ...defectTypes];
+            const typeOptions = knownTypes.map(t =>
                 `<option value="${escapeHtml(t)}" ${pin.defect_type === t ? 'selected' : ''}>${escapeHtml(t)}</option>`
             ).join('');
 
@@ -638,7 +647,7 @@ include __DIR__ . '/includes/header.php';
         pins.push({
             coord_x: Math.round(x * 100) / 100,
             coord_y: Math.round(y * 100) / 100,
-            defect_type: 'Noda',
+            defect_type: defaultDefect,
             severity: 'Minor',
             description: 'Tanda pakai minor pada area ini'
         });
@@ -764,8 +773,8 @@ include __DIR__ . '/includes/header.php';
             const submitBtn = document.getElementById('approveQcBtn');
             submitBtn.disabled = true;
 
-            const rawW = document.getElementById('actual_width_cm').value.trim();
-            const rawL = document.getElementById('actual_length_cm').value.trim();
+            const rawW = (document.getElementById('actual_width_cm')?.value || '').trim();
+            const rawL = (document.getElementById('actual_length_cm')?.value || '').trim();
             const payload = {
                 action: 'approve',
                 item_id: itemId,
