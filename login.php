@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['user_name'] = $user['name'];
                 $_SESSION['user_role'] = $user['role'] ?? 'member';
                 $_SESSION['flash']     = ['type' => 'success', 'message' => 'Selamat datang kembali, ' . $user['name'] . '!'];
-                header('Location: ' . ($user['role'] === 'admin_qc' ? '/qc_dashboard.php' : '/'));
+                header('Location: ' . ($user['role'] === 'admin_qc' ? '/profile.php?tab=admin' : '/'));
                 exit;
             } else {
                 $error = 'Email atau password salah.';

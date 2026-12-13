@@ -189,6 +189,9 @@ include __DIR__ . '/includes/header.php';
 
     <!-- Admin Hub Mode Switcher -->
     <div class="admin-hub-switcher mb-3">
+        <a href="/profile.php?tab=admin" class="admin-hub-pill">
+            <i class="bi bi-speedometer2"></i> Panel Admin Profil
+        </a>
         <a href="/qc_dashboard.php" class="admin-hub-pill">
             <i class="bi bi-shield-check"></i> QC Inbound &amp; Grading
         </a>

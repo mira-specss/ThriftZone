@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'type'    => 'success',
                 'message' => "Tiket Consignment berhasil dibuat! Asset UID: {$assetUid}. Barang berstatus Menunggu Inbound hingga diterima & lolos QC Gudang ThriftZone.",
             ];
-            header('Location: /sell.php#my-consignments');
+            header('Location: /profile.php?tab=listings');
             exit;
         } catch (PDOException $e) {
             if ($db->inTransaction()) {
@@ -154,39 +154,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Load Seller's own consignment items & tickets
-$myConsignments = [];
+// Count Seller's existing consignment items for shortcut banner to Profile
+$myConsignmentCount = 0;
 if ($db instanceof PDO) {
     try {
-        $stmt = $db->prepare(
-            "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count,
-                    i.consignment_status, i.is_sold, i.created_at,
-                    ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift, ci.warehouse_notes,
-                    g.assigned_grade, g.total_score,
-                    ord.order_id, ord.order_status, ord.escrow_status,
-                    ord.seller_net_amount, ord.payout_status
-             FROM items i
-             LEFT JOIN consignment_inbounds ci ON ci.item_id = i.id
-             LEFT JOIN item_qc_gradings g ON g.item_id = i.id
-             LEFT JOIN LATERAL (
-                 SELECT o.id AS order_id, o.status AS order_status, o.escrow_status,
-                        oi.seller_net_amount, pl.payout_status
-                 FROM order_items oi
-                 JOIN orders o ON o.id = oi.order_id
-                 LEFT JOIN payout_ledger pl ON pl.order_item_id = oi.id
-                 WHERE oi.item_id = i.id
-                   AND o.status <> 'Cancelled'
-                 ORDER BY oi.id DESC
-                 LIMIT 1
-             ) ord ON TRUE
-             WHERE i.user_id = ?
-             ORDER BY i.created_at DESC
-             LIMIT 25"
-        );
+        $stmt = $db->prepare('SELECT COUNT(*) FROM items WHERE user_id = ?');
         $stmt->execute([$userId]);
-        $myConsignments = $stmt->fetchAll();
+        $myConsignmentCount = (int) $stmt->fetchColumn();
     } catch (PDOException $e) {
-        $myConsignments = [];
+        $myConsignmentCount = 0;
     }
 }
 
@@ -206,9 +182,14 @@ include __DIR__ . '/includes/header.php';
 
     <!-- Managed Consignment Step Banner -->
     <div class="consignment-steps-card mb-3">
-        <div class="consignment-steps-header">
-            <h2><i class="bi bi-box2-heart-fill" style="color:var(--color-teal)"></i> Alur Managed Consignment ThriftZone</h2>
-            <p class="text-muted">Setiap barang diverifikasi langsung oleh tim QC untuk meningkatkan kepercayaan pembeli &amp; harga jual.</p>
+        <div class="consignment-steps-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+            <div>
+                <h2><i class="bi bi-box2-heart-fill" style="color:var(--color-teal)"></i> Alur Managed Consignment ThriftZone</h2>
+                <p class="text-muted">Setiap barang diverifikasi langsung oleh tim QC untuk meningkatkan kepercayaan pembeli &amp; harga jual.</p>
+            </div>
+            <a href="/profile.php?tab=listings" class="btn btn-secondary btn-sm">
+                <i class="bi bi-box-seam"></i> Lihat Jualan Saya (<?= $myConsignmentCount ?>)
+            </a>
         </div>
         <div class="consignment-steps-grid">
             <div class="step-box">
@@ -432,136 +413,10 @@ include __DIR__ . '/includes/header.php';
     </div>
     </div>
 
-    <!-- Seller's Consignment Tracking List -->
-    <section id="my-consignments" class="mt-3" style="margin-top:40px;">
-        <h2 class="section-title">
-            <i class="bi bi-clipboard2-check-fill" style="color:var(--color-teal)"></i>
-            Status Barang &amp; Tiket Consignment Saya
-        </h2>
-
-        <?php if (empty($myConsignments)): ?>
-            <div class="empty-state" style="padding:36px 20px;">
-                <i class="bi bi-inbox"></i>
-                <h3>Belum ada barang terdaftar</h3>
-                <p>Daftarkan barang pertamamu di formulir atas untuk memulai proses QC ThriftZone.</p>
-            </div>
-        <?php else: ?>
-            <div style="overflow-x:auto;background:var(--color-card);border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);">
-                <table class="cart-table">
-                    <thead>
-                        <tr>
-                            <th colspan="2">Barang &amp; Passport</th>
-                            <th>Kurir &amp; Resi Inbound</th>
-                            <th>Status Consignment</th>
-                            <th>Hasil QC</th>
-                            <th>Penjualan &amp; Escrow</th>
-                            <th>Harga</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    <?php foreach ($myConsignments as $row): ?>
-                        <?php
-                            $cMeta = getConsignmentStatusMeta($row['consignment_status']);
-                            $iMeta = $row['inbound_status'] ? getInboundStatusMeta($row['inbound_status']) : null;
-                            $gMeta = $row['assigned_grade'] ? getGradeMeta($row['assigned_grade']) : null;
-                        ?>
-                        <tr>
-                            <td style="width:68px;">
-                                <img
-                                    src="/<?= htmlspecialchars($row['photo']) ?>"
-                                    alt="<?= htmlspecialchars($row['title']) ?>"
-                                    class="cart-thumb"
-                                    onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';"
-                                >
-                            </td>
-                            <td>
-                                <a href="/item.php?id=<?= $row['id'] ?>" style="font-weight:600;color:var(--color-navy);">
-                                    <?= htmlspecialchars($row['title']) ?>
-                                </a>
-                                <div style="font-size:12px;color:var(--color-gray);margin-top:2px;">
-                                    <code><?= htmlspecialchars($row['asset_uid']) ?></code>
-                                    &bull; Cycle #<?= (int) $row['cycle_count'] ?>
-                                    <?php if (!empty($row['is_rethrift'])): ?>
-                                        <span class="badge-rethrift">Re-Thrift</span>
-                                    <?php endif; ?>
-                                </div>
-                                <?php if (!empty($row['warehouse_notes'])): ?>
-                                    <div style="font-size:12px;color:#991b1b;margin-top:4px;">
-                                        <i class="bi bi-chat-left-text"></i> Catatan QC: <?= htmlspecialchars($row['warehouse_notes']) ?>
-                                    </div>
-                                <?php endif; ?>
-                            </td>
-                            <td style="font-size:13px;">
-                                <?php if ($row['courier_name']): ?>
-                                    <div style="font-weight:600;"><?= htmlspecialchars($row['courier_name']) ?></div>
-                                    <code style="font-size:12px;"><?= htmlspecialchars($row['tracking_number']) ?></code>
-                                    <?php if ($iMeta): ?>
-                                        <div style="margin-top:4px;">
-                                            <span class="order-status <?= $iMeta['class'] ?>" style="font-size:10px;padding:2px 8px;">
-                                                <?= htmlspecialchars($iMeta['label']) ?>
-                                            </span>
-                                        </div>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-muted">Pre-V2 Listing</span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
-                                <span class="order-status <?= $cMeta['class'] ?>" style="font-size:11px;">
-                                    <?= htmlspecialchars($cMeta['label']) ?>
-                                </span>
-                            </td>
-                            <td>
-                                <?php if ($gMeta): ?>
-                                    <span class="grade-pill <?= $gMeta['class'] ?>"><?= htmlspecialchars($gMeta['short']) ?></span>
-                                    <div style="font-size:11px;color:var(--color-gray);margin-top:2px;">
-                                        Skor <?= (int) $row['total_score'] ?>/100
-                                    </div>
-                                <?php else: ?>
-                                    <span class="text-muted" style="font-size:12px;">Belum dinilai</span>
-                                <?php endif; ?>
-                            </td>
-                            <td style="font-size:12px;">
-                                <?php if (!empty($row['order_id'])): ?>
-                                    <?php
-                                        $ordLabel = match ($row['order_status']) {
-                                            'Pending Payment' => 'Menunggu Bayar Buyer',
-                                            'Paid'            => 'Dibayar · Siap Dikemas Gudang',
-                                            'Packed'          => 'Dikemas (Reused Box + Stiker)',
-                                            'Shipped'         => 'Dikirim ke Buyer',
-                                            'Delivered'       => 'Selesai Diterima Buyer',
-                                            default           => $row['order_status'],
-                                        };
-                                        $netAmt = (float) ($row['seller_net_amount'] ?? ($row['price'] * 0.8));
-                                        $isSettled = (($row['payout_status'] ?? '') === 'SETTLED' || ($row['escrow_status'] ?? '') === 'RELEASED');
-                                    ?>
-                                    <div style="font-weight:600;color:var(--color-navy);">
-                                        Order #<?= str_pad((string) $row['order_id'], 6, '0', STR_PAD_LEFT) ?>
-                                    </div>
-                                    <div style="color:var(--color-gray);margin-bottom:3px;"><?= htmlspecialchars($ordLabel) ?></div>
-                                    <?php if ($isSettled): ?>
-                                        <a href="/wardrobe.php" class="order-status status-delivered" style="font-size:10px;padding:2px 8px;text-decoration:none;">
-                                            Cair ke Wallet: +Rp<?= number_format($netAmt, 0, ',', '.') ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="order-status status-pending" style="font-size:10px;padding:2px 8px;">
-                                            Escrow Ditahan: Rp<?= number_format($netAmt, 0, ',', '.') ?>
-                                        </span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-muted">Belum terjual</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="fw-bold" style="color:var(--color-teal);white-space:nowrap;">
-                                Rp<?= number_format($row['price'], 0, ',', '.') ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
-    </section>
+    <div style="text-align:center;margin-top:22px;font-size:13px;color:var(--color-gray);">
+        Ingin memantau status QC, tiket inbound, atau pencairan Escrow barang jualanmu?
+        <a href="/profile.php?tab=listings" style="font-weight:600;color:var(--color-teal);">Buka Jualan Saya di Profil &rarr;</a>
+    </div>
 
 </div>
 </main>

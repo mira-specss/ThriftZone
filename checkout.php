@@ -74,6 +74,17 @@ $packagingCost = $reusedPackaging ? (int) round((float) $reusedPackaging['unit_c
 $errors = [];
 $old    = [];
 
+// Auto-fill shipping defaults from user profile on initial GET
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($db) && $db instanceof PDO) {
+    $profileDefaults = getCurrentUser($db);
+    if ($profileDefaults) {
+        $old['fullname'] = (string) ($profileDefaults['name'] ?? '');
+        $old['phone']    = (string) ($profileDefaults['phone'] ?? '');
+        $old['address']  = (string) ($profileDefaults['default_address'] ?? '');
+        $old['postal']   = (string) ($profileDefaults['default_postal'] ?? '');
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['fullname'] = trim($_POST['fullname'] ?? '');
     $old['address']  = trim($_POST['address']  ?? '');
@@ -261,7 +272,12 @@ include __DIR__ . '/includes/header.php';
 
     <!-- Left: Address & Automatic Reused Packaging Info -->
     <div class="checkout-form-card">
-        <h3><i class="bi bi-geo-alt-fill" style="color:var(--color-teal)"></i> Alamat Pengiriman</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+            <h3 style="margin:0;"><i class="bi bi-geo-alt-fill" style="color:var(--color-teal)"></i> Alamat Pengiriman</h3>
+            <a href="/profile.php?tab=settings" style="font-size:12px;color:var(--color-teal);font-weight:600;">
+                <i class="bi bi-sliders"></i> Atur alamat default di Profil
+            </a>
+        </div>
 
         <?php if (!empty($errors['general'])): ?>
             <div class="alert alert-error"><i class="bi bi-x-circle"></i> <?= htmlspecialchars($errors['general']) ?></div>

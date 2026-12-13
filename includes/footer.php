@@ -26,7 +26,8 @@
             <h4>Akun</h4>
             <ul>
                 <?php if (isset($_SESSION['user_id'])): ?>
-                    <li><a href="/wardrobe.php">Digital Wardrobe &amp; Eco-Impact</a></li>
+                    <li><a href="/profile.php">Profil &amp; Jualan Saya</a></li>
+                    <li><a href="/wardrobe.php">Digital Wardrobe &amp; Wallet</a></li>
                     <li><a href="/orders.php">Pesanan Saya</a></li>
                     <li><a href="/wishlist.php">Wishlist</a></li>
                     <li><a href="/sell.php">Titip Jual (Consignment)</a></li>
@@ -56,7 +57,7 @@
     </div>
 </footer>
 
-<!-- Mobile nav toggle script -->
+<!-- Mobile nav & Profile dropdown toggle script -->
 <script>
 (function() {
     const btn = document.getElementById('hamburgerBtn');
@@ -66,6 +67,32 @@
             const isOpen = !nav.hidden;
             nav.hidden = isOpen;
             btn.setAttribute('aria-expanded', String(!isOpen));
+        });
+    }
+
+    const pBtn  = document.getElementById('profileMenuBtn');
+    const pMenu = document.getElementById('profileDropdown');
+    const pWrap = document.getElementById('profileMenuWrap');
+    if (pBtn && pMenu && pWrap) {
+        function closeProfileMenu() {
+            pMenu.hidden = true;
+            pBtn.setAttribute('aria-expanded', 'false');
+        }
+        pBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const willOpen = pMenu.hidden;
+            pMenu.hidden = !willOpen;
+            pBtn.setAttribute('aria-expanded', String(willOpen));
+        });
+        document.addEventListener('click', function(e) {
+            if (!pWrap.contains(e.target)) {
+                closeProfileMenu();
+            }
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeProfileMenu();
+            }
         });
     }
 })();

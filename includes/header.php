@@ -102,35 +102,21 @@ if (isset($_SESSION['user_id'])) {
         <nav class="header-nav" aria-label="User navigation">
 
             <?php if (isset($_SESSION['user_id'])): ?>
-                <?php if ($isAdminQc): ?>
-                <!-- Admin QC Dashboard -->
-                <a href="/qc_dashboard.php" class="nav-icon-link nav-qc-link" title="Dashboard Admin QC">
-                    <i class="bi bi-shield-check"></i>
-                    <?php if ($qcQueueCount > 0): ?>
-                        <span class="badge"><?= $qcQueueCount ?></span>
-                    <?php endif; ?>
-                    <span class="nav-label">QC Hub</span>
-                </a>
-                <!-- Admin Order Fulfillment Hub -->
-                <a href="/admin_orders.php" class="nav-icon-link nav-qc-link" title="Kelola Pesanan Masuk">
-                    <i class="bi bi-truck"></i>
-                    <?php if ($pendingOrderCount > 0): ?>
-                        <span class="badge"><?= $pendingOrderCount ?></span>
-                    <?php endif; ?>
-                    <span class="nav-label">Order Hub</span>
-                </a>
-                <?php endif; ?>
+                <?php
+                    $navUserName  = $currentUser['name'] ?? ($_SESSION['user_name'] ?? 'Akun');
+                    $navShortName = explode(' ', trim($navUserName))[0];
+                    if (mb_strlen($navShortName) > 12) {
+                        $navShortName = mb_substr($navShortName, 0, 12) . '…';
+                    }
+                    $navAvatar    = $currentUser['avatar'] ?? null;
+                    $navInitials  = getUserInitials($navUserName);
+                    $adminTotalQ  = $isAdminQc ? ($qcQueueCount + $pendingOrderCount) : 0;
+                ?>
 
-                <!-- Sell / Consign button -->
+                <!-- Sell / Consign CTA -->
                 <a href="/sell.php" class="nav-btn btn-sell" title="Titip Jual (Consignment)">
                     <i class="bi bi-plus-circle"></i>
                     <span class="nav-label">Jual</span>
-                </a>
-
-                <!-- Digital Wardrobe & Eco-Impact -->
-                <a href="/wardrobe.php" class="nav-icon-link" title="Digital Wardrobe & Eco-Impact">
-                    <i class="bi bi-recycle"></i>
-                    <span class="nav-label">Wardrobe</span>
                 </a>
 
                 <!-- Wishlist -->
@@ -151,17 +137,99 @@ if (isset($_SESSION['user_id'])) {
                     <span class="nav-label">Keranjang</span>
                 </a>
 
-                <!-- My Orders -->
-                <a href="/orders.php" class="nav-icon-link" title="Pesanan Saya">
-                    <i class="bi bi-box-seam"></i>
-                    <span class="nav-label">Pesanan</span>
-                </a>
+                <!-- Profile Avatar Dropdown -->
+                <div class="profile-menu-wrap" id="profileMenuWrap">
+                    <button
+                        type="button"
+                        class="profile-trigger-btn"
+                        id="profileMenuBtn"
+                        aria-expanded="false"
+                        aria-haspopup="true"
+                        title="Profil & Menu Akun"
+                    >
+                        <span class="nav-avatar-circle">
+                            <?php if (!empty($navAvatar)): ?>
+                                <img
+                                    src="/<?= htmlspecialchars($navAvatar) ?>"
+                                    alt="<?= htmlspecialchars($navUserName) ?>"
+                                    onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                                >
+                                <span style="display:none;"><?= htmlspecialchars($navInitials) ?></span>
+                            <?php else: ?>
+                                <span><?= htmlspecialchars($navInitials) ?></span>
+                            <?php endif; ?>
+                        </span>
+                        <span class="profile-trigger-name"><?= htmlspecialchars($navShortName) ?></span>
+                        <i class="bi bi-chevron-down profile-trigger-caret"></i>
+                        <?php if ($adminTotalQ > 0): ?>
+                            <span class="badge profile-trigger-badge" title="<?= $adminTotalQ ?> antrean Admin aktif"><?= $adminTotalQ ?></span>
+                        <?php endif; ?>
+                    </button>
 
-                <!-- Logout -->
-                <a href="/logout.php" class="nav-icon-link" title="Keluar">
-                    <i class="bi bi-box-arrow-right"></i>
-                    <span class="nav-label">Keluar</span>
-                </a>
+                    <div class="profile-dropdown" id="profileDropdown" hidden>
+                        <a href="/profile.php" class="profile-dropdown-header">
+                            <span class="nav-avatar-circle" style="width:38px;height:38px;font-size:13px;">
+                                <?php if (!empty($navAvatar)): ?>
+                                    <img
+                                        src="/<?= htmlspecialchars($navAvatar) ?>"
+                                        alt="<?= htmlspecialchars($navUserName) ?>"
+                                        onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                                    >
+                                    <span style="display:none;"><?= htmlspecialchars($navInitials) ?></span>
+                                <?php else: ?>
+                                    <span><?= htmlspecialchars($navInitials) ?></span>
+                                <?php endif; ?>
+                            </span>
+                            <div style="min-width:0;flex:1;">
+                                <div class="dropdown-user-name"><?= htmlspecialchars($navUserName) ?></div>
+                                <div class="dropdown-user-sub">
+                                    <?= htmlspecialchars($currentUser['eco_level'] ?? 'Eco Starter') ?>
+                                    <?= $isAdminQc ? ' · Admin QC' : '' ?>
+                                </div>
+                            </div>
+                        </a>
+
+                        <div class="profile-dropdown-divider"></div>
+
+                        <a href="/profile.php" class="profile-dropdown-item">
+                            <i class="bi bi-person-circle"></i> Profil &amp; Jualan Saya
+                        </a>
+                        <a href="/orders.php" class="profile-dropdown-item">
+                            <i class="bi bi-box-seam"></i> Pesanan Saya
+                        </a>
+                        <a href="/wardrobe.php" class="profile-dropdown-item">
+                            <i class="bi bi-recycle"></i> Digital Wardrobe &amp; Wallet
+                        </a>
+                        <a href="/profile.php?tab=settings" class="profile-dropdown-item">
+                            <i class="bi bi-sliders"></i> Pengaturan Profil
+                        </a>
+
+                        <?php if ($isAdminQc): ?>
+                            <div class="profile-dropdown-divider"></div>
+                            <div class="profile-dropdown-section">Admin Workspace</div>
+                            <a href="/profile.php?tab=admin" class="profile-dropdown-item">
+                                <i class="bi bi-speedometer2"></i> Panel Admin (Ringkasan)
+                            </a>
+                            <a href="/qc_dashboard.php" class="profile-dropdown-item">
+                                <i class="bi bi-shield-check"></i> QC Warehouse Hub
+                                <?php if ($qcQueueCount > 0): ?>
+                                    <span class="dropdown-pill"><?= $qcQueueCount ?></span>
+                                <?php endif; ?>
+                            </a>
+                            <a href="/admin_orders.php" class="profile-dropdown-item">
+                                <i class="bi bi-truck"></i> Order &amp; Payout Hub
+                                <?php if ($pendingOrderCount > 0): ?>
+                                    <span class="dropdown-pill"><?= $pendingOrderCount ?></span>
+                                <?php endif; ?>
+                            </a>
+                        <?php endif; ?>
+
+                        <div class="profile-dropdown-divider"></div>
+                        <a href="/logout.php" class="profile-dropdown-item dropdown-logout">
+                            <i class="bi bi-box-arrow-right"></i> Keluar
+                        </a>
+                    </div>
+                </div>
 
             <?php else: ?>
                 <!-- Login / Register -->
@@ -179,15 +247,18 @@ if (isset($_SESSION['user_id'])) {
     <!-- Mobile nav drawer -->
     <div class="mobile-nav" id="mobileNav" hidden>
         <?php if (isset($_SESSION['user_id'])): ?>
-            <?php if ($isAdminQc): ?>
-                <a href="/qc_dashboard.php"><i class="bi bi-shield-check"></i> QC Warehouse Hub <?= $qcQueueCount > 0 ? "($qcQueueCount)" : '' ?></a>
-                <a href="/admin_orders.php"><i class="bi bi-truck"></i> Admin Order Hub <?= $pendingOrderCount > 0 ? "($pendingOrderCount)" : '' ?></a>
-            <?php endif; ?>
+            <a href="/profile.php"><i class="bi bi-person-circle"></i> Profil &amp; Jualan Saya</a>
+            <a href="/profile.php?tab=settings"><i class="bi bi-sliders"></i> Pengaturan Profil</a>
             <a href="/sell.php"><i class="bi bi-plus-circle"></i> Titip Jual (Consignment)</a>
-            <a href="/wardrobe.php"><i class="bi bi-recycle"></i> Digital Wardrobe &amp; Eco-Impact</a>
             <a href="/wishlist.php"><i class="bi bi-heart"></i> Wishlist <?= $wishlistCount > 0 ? "($wishlistCount)" : '' ?></a>
             <a href="/cart.php"><i class="bi bi-bag"></i> Keranjang <?= $cartCount > 0 ? "($cartCount)" : '' ?></a>
             <a href="/orders.php"><i class="bi bi-box-seam"></i> Pesanan Saya</a>
+            <a href="/wardrobe.php"><i class="bi bi-recycle"></i> Digital Wardrobe &amp; Wallet</a>
+            <?php if ($isAdminQc): ?>
+                <a href="/profile.php?tab=admin"><i class="bi bi-speedometer2"></i> Panel Admin (Ringkasan)</a>
+                <a href="/qc_dashboard.php"><i class="bi bi-shield-check"></i> QC Warehouse Hub <?= $qcQueueCount > 0 ? "($qcQueueCount)" : '' ?></a>
+                <a href="/admin_orders.php"><i class="bi bi-truck"></i> Order &amp; Payout Hub <?= $pendingOrderCount > 0 ? "($pendingOrderCount)" : '' ?></a>
+            <?php endif; ?>
             <a href="/logout.php"><i class="bi bi-box-arrow-right"></i> Keluar</a>
         <?php else: ?>
             <a href="/login.php"><i class="bi bi-person"></i> Masuk</a>

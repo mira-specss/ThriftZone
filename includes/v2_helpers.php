@@ -279,7 +279,10 @@ function getCurrentUser(PDO $db): ?array {
 
     $stmt = $db->prepare(
         'SELECT id, name, email, role, wallet_balance,
-                eco_co2_saved_kg, eco_water_saved_liters, eco_points, eco_level
+                eco_co2_saved_kg, eco_water_saved_liters, eco_points, eco_level,
+                avatar, bio, phone, city, default_address, default_postal,
+                default_bank_name, default_account_number, default_account_holder,
+                created_at
          FROM users
          WHERE id = ?
          LIMIT 1'
@@ -294,6 +297,40 @@ function getCurrentUser(PDO $db): ?array {
     $_SESSION['user_role'] = $user['role'];
 
     return $user;
+}
+
+/**
+ * Generates clean 1-2 letter uppercase initials for avatar fallbacks.
+ */
+function getUserInitials(string $name): string {
+    $clean = trim(preg_replace('/\s+/', ' ', $name));
+    if ($clean === '') {
+        return 'TZ';
+    }
+    $parts = explode(' ', $clean);
+    if (count($parts) >= 2) {
+        return mb_strtoupper(mb_substr($parts[0], 0, 1) . mb_substr($parts[1], 0, 1));
+    }
+    return mb_strtoupper(mb_substr($clean, 0, 2));
+}
+
+/**
+ * Supported banks & e-wallets for Seller wallet withdrawals and default payout profile.
+ */
+function getSupportedWithdrawalBanks(): array {
+    return [
+        'BCA'       => 'BCA',
+        'Mandiri'   => 'Bank Mandiri',
+        'BNI'       => 'BNI',
+        'BRI'       => 'BRI',
+        'BSI'       => 'BSI',
+        'SeaBank'   => 'SeaBank',
+        'Bank Jago' => 'Bank Jago',
+        'GoPay'     => 'GoPay',
+        'OVO'       => 'OVO',
+        'DANA'      => 'DANA',
+        'ShopeePay' => 'ShopeePay',
+    ];
 }
 
 /**

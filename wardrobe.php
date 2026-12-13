@@ -530,30 +530,28 @@ include __DIR__ . '/includes/header.php';
 
             <div class="form-group">
                 <label class="form-label" for="wdBank">Bank / E-Wallet Tujuan <span style="color:var(--color-danger)">*</span></label>
+                <?php $defaultBank = $user['default_bank_name'] ?? ''; ?>
                 <select id="wdBank" class="form-control" required>
                     <option value="">-- Pilih Bank / E-Wallet --</option>
-                    <option value="BCA">BCA</option>
-                    <option value="Mandiri">Bank Mandiri</option>
-                    <option value="BNI">BNI</option>
-                    <option value="BRI">BRI</option>
-                    <option value="BSI">BSI</option>
-                    <option value="SeaBank">SeaBank</option>
-                    <option value="Bank Jago">Bank Jago</option>
-                    <option value="GoPay">GoPay</option>
-                    <option value="OVO">OVO</option>
-                    <option value="DANA">DANA</option>
-                    <option value="ShopeePay">ShopeePay</option>
+                    <?php foreach (getSupportedWithdrawalBanks() as $bKey => $bLabel): ?>
+                        <option value="<?= htmlspecialchars($bKey) ?>" <?= $defaultBank === $bKey ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($bLabel) ?>
+                        </option>
+                    <?php endforeach; ?>
                 </select>
             </div>
 
             <div class="form-group">
                 <label class="form-label" for="wdAccNum">Nomor Rekening / No. HP E-Wallet <span style="color:var(--color-danger)">*</span></label>
-                <input type="text" id="wdAccNum" class="form-control" placeholder="Contoh: 1234567890" maxlength="30" required>
+                <input type="text" id="wdAccNum" class="form-control" value="<?= htmlspecialchars($user['default_account_number'] ?? '') ?>" placeholder="Contoh: 1234567890" maxlength="30" required>
             </div>
 
             <div class="form-group">
                 <label class="form-label" for="wdAccHolder">Nama Pemilik Rekening <span style="color:var(--color-danger)">*</span></label>
-                <input type="text" id="wdAccHolder" class="form-control" value="<?= htmlspecialchars($user['name']) ?>" maxlength="100" required>
+                <input type="text" id="wdAccHolder" class="form-control" value="<?= htmlspecialchars(($user['default_account_holder'] ?? '') !== '' ? $user['default_account_holder'] : $user['name']) ?>" maxlength="100" required>
+                <small class="text-muted" style="font-size:11px;">
+                    Simpan rekening default di <a href="/profile.php?tab=settings">Pengaturan Profil</a> agar otomatis terisi.
+                </small>
             </div>
 
             <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">

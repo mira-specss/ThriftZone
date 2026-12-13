@@ -61,6 +61,12 @@ assertEquals('Earth Guardian', calculateEcoLevel(750), "Eco Level 750 pts -> Ear
 assertEquals('TZ-2026-000001-C2', buildLineageAssetUid('TZ-2026-000001', 2), "Lineage Asset UID Cycle #2");
 assertEquals('TZ-2026-000001-C3', buildLineageAssetUid('TZ-2026-000001-C2', 3), "Lineage Asset UID Cycle #3 tidak dobel suffix");
 
+// 7. Unit Test V2: Profile Initials & Supported Banks
+assertEquals('AQ', getUserInitials('Admin QC ThriftZone'), "Inisial avatar 2 kata (Admin QC ThriftZone -> AQ)");
+assertEquals('BO', getUserInitials('Bondandon'), "Inisial avatar 1 kata (Bondandon -> BO)");
+$banks = getSupportedWithdrawalBanks();
+assertTrue(isset($banks['BCA']) && isset($banks['GoPay']), "Daftar bank & e-wallet pencairan tersedia");
+
 echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
 // Menguji file config/db.php agar dipastikan tidak error saat dimuat
@@ -373,6 +379,28 @@ try {
 
     $wdAfter = $db->query("SELECT wardrobe_status FROM digital_wardrobe WHERE id = {$wardrobeId}")->fetchColumn();
     assertEquals('RETHRIFT_PENDING', $wdAfter, "V2: Digital Wardrobe berubah menjadi RETHRIFT_PENDING setelah 1-Click Re-Thrift");
+
+    // Step 6: User Profile update (bio, city, shipping defaults, default payout bank)
+    $db->prepare(
+        "UPDATE users
+         SET bio = ?, city = ?, phone = ?, default_address = ?, default_postal = ?,
+             default_bank_name = ?, default_account_number = ?, default_account_holder = ?
+         WHERE id = ?"
+    )->execute([
+        'Kurator vintage denim & streetwear Bandung.',
+        'Bandung',
+        '081299887766',
+        'Jl. Ekonomi Sirkular No. 88, Coblong, Bandung',
+        '40132',
+        'BCA',
+        '1234567890',
+        'Budi Santoso',
+        $sellerId,
+    ]);
+    $profRow = $db->query("SELECT bio, city, phone, default_postal, default_bank_name FROM users WHERE id = {$sellerId}")->fetch();
+    assertEquals('Bandung', $profRow['city'] ?? null, "V2: Profil kota pengguna tersimpan di PostgreSQL");
+    assertEquals('40132', $profRow['default_postal'] ?? null, "V2: Kode pos default checkout tersimpan di profil");
+    assertEquals('BCA', $profRow['default_bank_name'] ?? null, "V2: Bank default pencairan wallet tersimpan di profil");
 
     $db->rollBack();
 

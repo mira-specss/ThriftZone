@@ -4,7 +4,7 @@ BEGIN;
 -- BAGIAN A: ALTER TABEL EKSISTING THRIFTZONE
 -- ============================================================================
 
--- 1. Upgrade tabel users: Role (member / admin_qc), Saldo Seller, & Eco-Impact Meter
+-- 1. Upgrade tabel users: Role (member / admin_qc), Saldo Seller, Eco-Impact Meter, & Profil Pengguna
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'
         CHECK (role IN ('member', 'admin_qc')),
@@ -12,7 +12,16 @@ ALTER TABLE users
     ADD COLUMN IF NOT EXISTS eco_co2_saved_kg NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     ADD COLUMN IF NOT EXISTS eco_water_saved_liters NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
     ADD COLUMN IF NOT EXISTS eco_points INT NOT NULL DEFAULT 0,
-    ADD COLUMN IF NOT EXISTS eco_level VARCHAR(30) NOT NULL DEFAULT 'Eco Starter';
+    ADD COLUMN IF NOT EXISTS eco_level VARCHAR(30) NOT NULL DEFAULT 'Eco Starter',
+    ADD COLUMN IF NOT EXISTS avatar VARCHAR(255) NULL,
+    ADD COLUMN IF NOT EXISTS bio TEXT NULL,
+    ADD COLUMN IF NOT EXISTS phone VARCHAR(25) NULL,
+    ADD COLUMN IF NOT EXISTS city VARCHAR(80) NULL,
+    ADD COLUMN IF NOT EXISTS default_address TEXT NULL,
+    ADD COLUMN IF NOT EXISTS default_postal VARCHAR(10) NULL,
+    ADD COLUMN IF NOT EXISTS default_bank_name VARCHAR(60) NULL,
+    ADD COLUMN IF NOT EXISTS default_account_number VARCHAR(60) NULL,
+    ADD COLUMN IF NOT EXISTS default_account_holder VARCHAR(100) NULL;
 
 -- 2. Upgrade tabel items: Alur Managed Consignment & Product Passport (Re-Thrift)
 ALTER TABLE items

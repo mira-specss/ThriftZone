@@ -140,6 +140,9 @@ include __DIR__ . '/includes/header.php';
 
     <!-- Admin Hub Mode Switcher -->
     <div class="admin-hub-switcher mb-3">
+        <a href="/profile.php?tab=admin" class="admin-hub-pill">
+            <i class="bi bi-speedometer2"></i> Panel Admin Profil
+        </a>
         <a href="/qc_dashboard.php" class="admin-hub-pill active">
             <i class="bi bi-shield-check"></i> QC Inbound &amp; Grading
             <?php if (($kpi['PENDING_INBOUND'] + $kpi['IN_QC']) > 0): ?>
@@ -165,7 +168,7 @@ include __DIR__ . '/includes/header.php';
             </p>
         </div>
         <a href="/sell.php" class="btn btn-secondary btn-sm">
-            <i class="bi bi-plus-circle"></i> Simulasi Input Inbound
+            <i class="bi bi-plus-circle"></i> Titip Jual Barang
         </a>
     </div>
 

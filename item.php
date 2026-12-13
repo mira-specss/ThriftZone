@@ -24,7 +24,9 @@ try {
     $viewer = getCurrentUser($db);
 
     $stmt = $db->prepare(
-        'SELECT i.*, c.name AS category_name, u.name AS seller_name,
+        'SELECT i.*, c.name AS category_name,
+                u.name AS seller_name, u.avatar AS seller_avatar,
+                u.city AS seller_city, u.eco_level AS seller_eco_level,
                 g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
                 g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm,
                 g.qc_summary, g.graded_at,
@@ -241,9 +243,27 @@ include __DIR__ . '/includes/header.php';
                     </strong>
                 </span>
             <?php endif; ?>
-            <span class="item-detail-seller">
-                <i class="bi bi-shop"></i> Consignor (Seller):
-                <strong><?= htmlspecialchars($item['seller_name']) ?></strong>
+            <span class="item-detail-seller" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span><i class="bi bi-shop"></i> Consignor (Seller):</span>
+                <a href="/profile.php?id=<?= (int) $item['user_id'] ?>" class="seller-profile-link" title="Lihat profil &amp; etalase penjual">
+                    <span class="seller-mini-avatar">
+                        <?php if (!empty($item['seller_avatar'])): ?>
+                            <img
+                                src="/<?= htmlspecialchars($item['seller_avatar']) ?>"
+                                alt="<?= htmlspecialchars($item['seller_name']) ?>"
+                                onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';"
+                            >
+                            <span style="display:none;"><?= htmlspecialchars(getUserInitials($item['seller_name'])) ?></span>
+                        <?php else: ?>
+                            <span><?= htmlspecialchars(getUserInitials($item['seller_name'])) ?></span>
+                        <?php endif; ?>
+                    </span>
+                    <span><?= htmlspecialchars($item['seller_name']) ?></span>
+                    <?php if (!empty($item['seller_city'])): ?>
+                        <small style="font-weight:400;color:var(--color-gray);">&bull; <?= htmlspecialchars($item['seller_city']) ?></small>
+                    <?php endif; ?>
+                    <i class="bi bi-chevron-right" style="font-size:11px;color:var(--color-gray);"></i>
+                </a>
             </span>
         </div>
 
