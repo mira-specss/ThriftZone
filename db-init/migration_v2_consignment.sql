@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS consignment_inbounds (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- 4. Inovasi 1A: Official Condition Grading (Rule-Based Scoring & Pengukuran Aktual)
+-- 4. Inovasi 1A: Official Condition Grading (Rule-Based Scoring & Pengukuran Aktual Opsional)
 CREATE TABLE IF NOT EXISTS item_qc_gradings (
     id SERIAL PRIMARY KEY,
     item_id INT NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
@@ -76,11 +76,15 @@ CREATE TABLE IF NOT EXISTS item_qc_gradings (
         color_score + stitching_score + stain_score + tag_completeness_score
     ) STORED,
     assigned_grade CHAR(1) NOT NULL CHECK (assigned_grade IN ('S', 'A', 'B', 'C')),
-    actual_width_cm NUMERIC(5, 1) NOT NULL,
-    actual_length_cm NUMERIC(5, 1) NOT NULL,
+    actual_width_cm NUMERIC(5, 1) NULL,
+    actual_length_cm NUMERIC(5, 1) NULL,
     qc_summary TEXT NULL,
     graded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE item_qc_gradings
+    ALTER COLUMN actual_width_cm DROP NOT NULL,
+    ALTER COLUMN actual_length_cm DROP NOT NULL;
 
 -- 5. Inovasi 1B: Defect Pinpointing (Koordinat Persentase x, y pada Foto Produk)
 CREATE TABLE IF NOT EXISTS item_defect_pins (
@@ -208,9 +212,43 @@ CREATE TABLE IF NOT EXISTS seller_withdrawals (
 CREATE INDEX IF NOT EXISTS idx_seller_withdrawals_seller ON seller_withdrawals(seller_id);
 CREATE INDEX IF NOT EXISTS idx_seller_withdrawals_status ON seller_withdrawals(withdrawal_status);
 
+-- 13. Pesan / Chat Langsung antara Pembeli dan Penjual
+CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY,
+    sender_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    receiver_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INT NULL REFERENCES items(id) ON DELETE SET NULL,
+    body TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (sender_id <> receiver_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_pair
+    ON messages(LEAST(sender_id, receiver_id), GREATEST(sender_id, receiver_id), created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_unread
+    ON messages(receiver_id, is_read) WHERE is_read = FALSE;
+
 -- ============================================================================
--- BAGIAN C: SEED DATA AWAL (ECO-PACKAGING & ECO-IMPACT BENCHMARKS)
+-- BAGIAN C: KURASI KATEGORI MECE, REUSED PACKAGING & ECO-IMPACT BENCHMARKS
 -- ============================================================================
+
+-- Kurasi 6 kategori preloved bebas redundansi (idempoten untuk DB baru & produksi)
+INSERT INTO categories (id, name, icon) VALUES
+    (1, 'Fashion',              'bi-bag-heart'),
+    (2, 'Electronics & PC',     'bi-cpu'),
+    (3, 'Home & Living',        'bi-house-heart'),
+    (4, 'Hobbies & Collectibles','bi-stars'),
+    (5, 'Sports & Outdoor',     'bi-bicycle'),
+    (6, 'Other',                'bi-grid')
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    icon = EXCLUDED.icon;
+
+SELECT setval(
+    pg_get_serial_sequence('categories', 'id'),
+    (SELECT COALESCE(MAX(id), 1) FROM categories)
+);
 
 INSERT INTO eco_packaging_materials (name, material_type, unit_cost, stock_qty, co2_footprint_kg, is_active)
 VALUES (
@@ -235,30 +273,55 @@ WHERE name IN (
     'Honeycomb Kraft Box + Paper Tape'
 );
 
--- Seed benchmark dampak lingkungan berdasarkan kategori utama ThriftZone
+-- Seed & perbarui benchmark dampak lingkungan berdasarkan 6 kategori MECE ThriftZone
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
 SELECT id, 'General', 8.50, 2700.00, 85 FROM categories WHERE name = 'Fashion'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
 SELECT id, 'Outerwear & Denim', 16.20, 6800.00, 150 FROM categories WHERE name = 'Fashion'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
-SELECT id, 'General', 5.20, 950.00, 60 FROM categories WHERE name = 'Utilities'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+SELECT id, 'General', 18.50, 1200.00, 160 FROM categories WHERE name = 'Electronics & PC'
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
-SELECT id, 'General', 4.10, 600.00, 50 FROM categories WHERE name = 'Entertainment'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+SELECT id, 'General', 5.50, 850.00, 60 FROM categories WHERE name = 'Home & Living'
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
-SELECT id, 'General', 3.80, 520.00, 50 FROM categories WHERE name = 'Collectibles'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+SELECT id, 'General', 4.20, 580.00, 50 FROM categories WHERE name = 'Hobbies & Collectibles'
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
+
+INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
+SELECT id, 'General', 6.80, 900.00, 70 FROM categories WHERE name = 'Sports & Outdoor'
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_saved_liters, eco_points_reward)
 SELECT id, 'General', 3.00, 450.00, 40 FROM categories WHERE name = 'Other'
-ON CONFLICT (category_id, subtype) DO NOTHING;
+ON CONFLICT (category_id, subtype) DO UPDATE SET
+    co2_saved_kg       = EXCLUDED.co2_saved_kg,
+    water_saved_liters = EXCLUDED.water_saved_liters,
+    eco_points_reward  = EXCLUDED.eco_points_reward;
 
 -- Migrasi akun Admin QC lama (jika ada) & pastikan akun admintz@thriftzone.id tersedia (password: "password123")
 UPDATE users

@@ -14,11 +14,29 @@
         <div class="footer-links">
             <h4>Kategori</h4>
             <ul>
-                <li><a href="/category.php?id=1">Fashion</a></li>
-                <li><a href="/category.php?id=2">Entertainment</a></li>
-                <li><a href="/category.php?id=3">Utilities</a></li>
-                <li><a href="/category.php?id=4">Collectibles</a></li>
-                <li><a href="/category.php?id=5">Other</a></li>
+                <?php
+                $footerCats = [];
+                try {
+                    if (function_exists('getDB')) {
+                        $footerCats = getDB()->query('SELECT id, name FROM categories ORDER BY id')->fetchAll();
+                    }
+                } catch (Throwable $e) {
+                    $footerCats = [];
+                }
+                if (empty($footerCats)) {
+                    $footerCats = [
+                        ['id' => 1, 'name' => 'Fashion'],
+                        ['id' => 2, 'name' => 'Electronics & PC'],
+                        ['id' => 3, 'name' => 'Home & Living'],
+                        ['id' => 4, 'name' => 'Hobbies & Collectibles'],
+                        ['id' => 5, 'name' => 'Sports & Outdoor'],
+                        ['id' => 6, 'name' => 'Other'],
+                    ];
+                }
+                foreach ($footerCats as $fCat):
+                ?>
+                    <li><a href="/category.php?id=<?= (int) $fCat['id'] ?>"><?= htmlspecialchars($fCat['name']) ?></a></li>
+                <?php endforeach; ?>
             </ul>
         </div>
 
@@ -27,6 +45,7 @@
             <ul>
                 <?php if (isset($_SESSION['user_id'])): ?>
                     <li><a href="/profile.php">Profil &amp; Jualan Saya</a></li>
+                    <li><a href="/chat.php">Pesan / Chat Penjual</a></li>
                     <li><a href="/wardrobe.php">Digital Wardrobe &amp; Wallet</a></li>
                     <li><a href="/orders.php">Pesanan Saya</a></li>
                     <li><a href="/wishlist.php">Wishlist</a></li>

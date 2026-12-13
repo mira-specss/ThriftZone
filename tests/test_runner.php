@@ -66,6 +66,9 @@ assertEquals('AQ', getUserInitials('Admin QC ThriftZone'), "Inisial avatar 2 kat
 assertEquals('BO', getUserInitials('Bondandon'), "Inisial avatar 1 kata (Bondandon -> BO)");
 $banks = getSupportedWithdrawalBanks();
 assertTrue(isset($banks['BCA']) && isset($banks['GoPay']), "Daftar bank & e-wallet pencairan tersedia");
+$meceSubtypes = getCategorySubtypes();
+assertEquals(6, count($meceSubtypes), "Kurasi MECE memiliki 6 grup sub-tipe kategori");
+assertTrue(in_array('PC & Komponen', $meceSubtypes[2] ?? [], true), "Kategori 2 (Electronics & PC) memiliki sub-tipe PC & Komponen");
 
 echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
@@ -86,9 +89,15 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
 
-    // V1 Checks
+    // V1/V2 Category & Seed Checks
     $catCount = (int) $db->query("SELECT COUNT(*) FROM categories")->fetchColumn();
-    assertEquals(5, $catCount, "Seed data memiliki 5 kategori");
+    assertEquals(6, $catCount, "Migrasi kategori MECE menghasilkan 6 kategori utama");
+
+    $elecCat = $db->query("SELECT name FROM categories WHERE id = 2")->fetchColumn();
+    assertEquals('Electronics & PC', $elecCat, "Kategori ID 2 diperbarui menjadi Electronics & PC");
+
+    $elecBm = getEcoBenchmark($db, 2, 'PC & Komponen', 'Motherboard ASUS ROG');
+    assertEquals(18.5, $elecBm['co2_saved_kg'], "Benchmark Electronics & PC menghemat 18.50 kg CO2");
 
     $itemCount = (int) $db->query("SELECT COUNT(*) FROM items")->fetchColumn();
     assertTrue($itemCount >= 21, "Seed data memiliki minimal 21 barang preloved");
@@ -401,6 +410,25 @@ try {
     assertEquals('Bandung', $profRow['city'] ?? null, "V2: Profil kota pengguna tersimpan di PostgreSQL");
     assertEquals('40132', $profRow['default_postal'] ?? null, "V2: Kode pos default checkout tersimpan di profil");
     assertEquals('BCA', $profRow['default_bank_name'] ?? null, "V2: Bank default pencairan wallet tersimpan di profil");
+
+    // Step 7: Optional QC dimensions (NULL allowed for non-fashion electronics) + Direct Seller Chat
+    $db->prepare("UPDATE item_qc_gradings SET actual_width_cm = NULL, actual_length_cm = NULL WHERE item_id = ?")
+       ->execute([$v2ItemId]);
+    $nullDim = $db->query("SELECT actual_width_cm FROM item_qc_gradings WHERE item_id = {$v2ItemId}")->fetchColumn();
+    assertTrue($nullDim === null || $nullDim === false, "V2: Dimensi aktual QC (cm) mendukung NULL untuk barang non-fashion");
+
+    $msgIns = $db->prepare(
+        "INSERT INTO messages (sender_id, receiver_id, item_id, body, is_read)
+         VALUES (?, ?, ?, 'Halo kak, kondisi fisik masih mulus?', FALSE)
+         RETURNING id"
+    );
+    $msgIns->execute([$buyerId, $sellerId, $v2ItemId]);
+    $msgId = (int) $msgIns->fetchColumn();
+    assertTrue($msgId > 0, "V2: Pesan chat Buyer ke Seller tersimpan di tabel messages");
+    assertEquals(1, getUnreadMessageCount($db, $sellerId), "V2: Unread chat count Seller bertambah menjadi 1");
+
+    $db->prepare("UPDATE messages SET is_read = TRUE WHERE id = ?")->execute([$msgId]);
+    assertEquals(0, getUnreadMessageCount($db, $sellerId), "V2: Unread chat count Seller kembali 0 setelah dibaca");
 
     $db->rollBack();
 

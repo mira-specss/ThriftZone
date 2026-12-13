@@ -334,6 +334,33 @@ function getSupportedWithdrawalBanks(): array {
 }
 
 /**
+ * Curated MECE sub-types per category ID (single source of truth for sell.php & category.php).
+ */
+function getCategorySubtypes(): array {
+    return [
+        1 => ['Pakaian', 'Sepatu', 'Tas & Dompet', 'Aksesoris Fashion'],
+        2 => ['PC & Komponen', 'Laptop & Gadget', 'Audio & Kamera', 'Aksesoris Elektronik'],
+        3 => ['Peralatan Dapur', 'Furnitur & Dekorasi', 'Perkakas', 'Kebutuhan Rumah'],
+        4 => ['Figure & Model Kit', 'Konsol & Video Game', 'Buku & Komik', 'Musik & Memorabilia'],
+        5 => ['Olahraga & Fitness', 'Camping & Hiking', 'Sepeda'],
+        6 => ['Alat Tulis & Kantor', 'Otomotif', 'Lainnya'],
+    ];
+}
+
+/**
+ * Counts unread direct messages for the specified user.
+ */
+function getUnreadMessageCount(PDO $db, int $userId): int {
+    try {
+        $stmt = $db->prepare('SELECT COUNT(*) FROM messages WHERE receiver_id = ? AND is_read = FALSE');
+        $stmt->execute([$userId]);
+        return (int) $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        return 0;
+    }
+}
+
+/**
  * Enforces that the current session belongs to an admin_qc user.
  */
 function requireAdminQc(PDO $db, bool $jsonResponse = false): array {

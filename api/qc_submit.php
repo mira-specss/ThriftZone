@@ -173,17 +173,23 @@ try {
         $stitchingScore = filter_var($body['stitching_score'] ?? null, FILTER_VALIDATE_INT);
         $stainScore     = filter_var($body['stain_score'] ?? null, FILTER_VALIDATE_INT);
         $tagScore       = filter_var($body['tag_completeness_score'] ?? null, FILTER_VALIDATE_INT);
-        $actualWidth    = filter_var($body['actual_width_cm'] ?? null, FILTER_VALIDATE_FLOAT);
-        $actualLength   = filter_var($body['actual_length_cm'] ?? null, FILTER_VALIDATE_FLOAT);
+        $rawWidth       = $body['actual_width_cm'] ?? null;
+        $rawLength      = $body['actual_length_cm'] ?? null;
+        $actualWidth    = ($rawWidth === null || $rawWidth === '' || (is_numeric($rawWidth) && (float) $rawWidth === 0.0))
+            ? null
+            : filter_var($rawWidth, FILTER_VALIDATE_FLOAT);
+        $actualLength   = ($rawLength === null || $rawLength === '' || (is_numeric($rawLength) && (float) $rawLength === 0.0))
+            ? null
+            : filter_var($rawLength, FILTER_VALIDATE_FLOAT);
         $qcSummary      = trim((string) ($body['qc_summary'] ?? ''));
         $rawPins        = is_array($body['defect_pins'] ?? null) ? $body['defect_pins'] : [];
 
         foreach (
             [
-                'Skor Warna'       => $colorScore,
-                'Skor Jahitan'     => $stitchingScore,
-                'Skor Noda'        => $stainScore,
-                'Skor Kelengkapan' => $tagScore,
+                'Skor Fisik & Warna' => $colorScore,
+                'Skor Struktur'      => $stitchingScore,
+                'Skor Kebersihan'    => $stainScore,
+                'Skor Kelengkapan'   => $tagScore,
             ] as $label => $scoreVal
         ) {
             if ($scoreVal === false || $scoreVal < 0 || $scoreVal > 25) {
@@ -194,16 +200,16 @@ try {
             }
         }
 
-        if ($actualWidth === false || $actualWidth <= 0 || $actualWidth > 999.9) {
+        if ($actualWidth !== null && ($actualWidth === false || $actualWidth < 0 || $actualWidth > 999.9)) {
             $db->rollBack();
             http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Lebar aktual (cm) harus antara 0.1 hingga 999.9 cm.']);
+            echo json_encode(['success' => false, 'message' => 'Lebar aktual (cm) harus antara 0.1 hingga 999.9 cm atau dikosongkan.']);
             exit;
         }
-        if ($actualLength === false || $actualLength <= 0 || $actualLength > 999.9) {
+        if ($actualLength !== null && ($actualLength === false || $actualLength < 0 || $actualLength > 999.9)) {
             $db->rollBack();
             http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Panjang aktual (cm) harus antara 0.1 hingga 999.9 cm.']);
+            echo json_encode(['success' => false, 'message' => 'Panjang aktual (cm) harus antara 0.1 hingga 999.9 cm atau dikosongkan.']);
             exit;
         }
 
@@ -275,8 +281,8 @@ try {
             $stainScore,
             $tagScore,
             $assignedGrade,
-            round($actualWidth, 1),
-            round($actualLength, 1),
+            $actualWidth !== null ? round($actualWidth, 1) : null,
+            $actualLength !== null ? round($actualLength, 1) : null,
             $qcSummary !== '' ? $qcSummary : null,
         ]);
         $gradeRow = $gradeStmt->fetch();

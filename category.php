@@ -6,6 +6,7 @@
 
 session_start();
 require_once __DIR__ . '/config/db.php';
+require_once __DIR__ . '/includes/v2_helpers.php';
 
 // Validate category ID
 $catId = isset($_GET['id']) ? (int) $_GET['id'] : 1;
@@ -28,16 +29,9 @@ try {
 
 $pageTitle = $category['name'] ?? 'Kategori';
 
-// Sub-types per category
-$subtypes = [
-    1 => ['Clothes', 'Shoes', 'Bags', 'Accessories'],
-    2 => ['Books', 'Vinyl & CDs', 'Games', 'Movies'],
-    3 => ['Kitchenware', 'Home Decor', 'Electronics', 'Tools'],
-    4 => ['Toys', 'Figurines', 'Trading Cards', 'Coins & Stamps'],
-    5 => ['Anything else'],
-];
-
-$catSubtypes = $subtypes[$catId] ?? ['Anything else'];
+// Curated MECE sub-types per category (single source of truth)
+$subtypes    = getCategorySubtypes();
+$catSubtypes = $subtypes[$catId] ?? ['Lainnya'];
 
 include __DIR__ . '/includes/header.php';
 ?>
@@ -97,16 +91,6 @@ include __DIR__ . '/includes/header.php';
     </div>
 
     <div class="filter-drawer-body">
-
-        <!-- Target -->
-        <div class="filter-section">
-            <h4>Target</h4>
-            <?php foreach (['Women','Men','Unisex','Toddler'] as $t): ?>
-            <label>
-                <input type="checkbox" name="target" value="<?= $t ?>" class="filter-input"> <?= $t ?>
-            </label>
-            <?php endforeach; ?>
-        </div>
 
         <!-- Sub-type -->
         <div class="filter-section">
@@ -267,7 +251,7 @@ include __DIR__ . '/includes/header.php';
                 <div class="item-card-price">${price}</div>
                 <div class="item-card-meta">
                     ${badge}
-                    <span>${escapeHtml(item.target || '')}</span>
+                    <span>${escapeHtml(item.subtype || item.category_name || '')}</span>
                 </div>
             </div>
         </a>`;
@@ -280,7 +264,6 @@ include __DIR__ . '/includes/header.php';
         grid.innerHTML        = '';
         emptyEl.style.display = 'none';
 
-        const targets    = [...document.querySelectorAll('input[name="target"]:checked')].map(i => i.value);
         const subtypes   = [...document.querySelectorAll('input[name="subtype"]:checked')].map(i => i.value);
         const conditions = [...document.querySelectorAll('input[name="condition"]:checked')].map(i => i.value);
         const grades     = [...document.querySelectorAll('input[name="grade"]:checked')].map(i => i.value);
@@ -289,7 +272,6 @@ include __DIR__ . '/includes/header.php';
 
         const params = new URLSearchParams();
         params.set('category_id', catId);
-        if (targets.length)    params.set('target',    targets.join(','));
         if (subtypes.length)   params.set('subtype',   subtypes.join(','));
         if (conditions.length) params.set('condition', conditions.join(','));
         if (grades.length)     params.set('grade',     grades.join(','));

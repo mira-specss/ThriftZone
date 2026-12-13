@@ -283,8 +283,8 @@ include __DIR__ . '/includes/header.php';
                     $defStitch  = $selectedItem['stitching_score']        !== null ? (int) $selectedItem['stitching_score']        : 22;
                     $defStain   = $selectedItem['stain_score']            !== null ? (int) $selectedItem['stain_score']            : 21;
                     $defTag     = $selectedItem['tag_completeness_score'] !== null ? (int) $selectedItem['tag_completeness_score'] : 20;
-                    $defWidth   = $selectedItem['actual_width_cm']        !== null ? (float) $selectedItem['actual_width_cm']      : 52.0;
-                    $defLength  = $selectedItem['actual_length_cm']       !== null ? (float) $selectedItem['actual_length_cm']     : 70.0;
+                    $defWidth   = ($selectedItem['actual_width_cm']  !== null && (float) $selectedItem['actual_width_cm']  > 0) ? (float) $selectedItem['actual_width_cm']  : '';
+                    $defLength  = ($selectedItem['actual_length_cm'] !== null && (float) $selectedItem['actual_length_cm'] > 0) ? (float) $selectedItem['actual_length_cm'] : '';
                     $isSold     = ($selectedItem['consignment_status'] === 'SOLD' || (int) $selectedItem['is_sold'] === 1);
                 ?>
 
@@ -418,7 +418,7 @@ include __DIR__ . '/includes/header.php';
                         <form id="qcGradingForm" data-item-id="<?= $selectedItem['id'] ?>">
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Ketajaman Warna (0–25)</span>
+                                    <span>Kondisi Fisik &amp; Warna (0–25)</span>
                                     <strong id="valColor"><?= $defColor ?></strong>
                                 </label>
                                 <input type="range" id="color_score" min="0" max="25" value="<?= $defColor ?>" class="qc-range">
@@ -426,7 +426,7 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Kerapian Jahitan &amp; Struktur (0–25)</span>
+                                    <span>Struktur / Jahitan / Fungsi (0–25)</span>
                                     <strong id="valStitch"><?= $defStitch ?></strong>
                                 </label>
                                 <input type="range" id="stitching_score" min="0" max="25" value="<?= $defStitch ?>" class="qc-range">
@@ -442,7 +442,7 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="qc-slider-group">
                                 <label>
-                                    <span>Kelengkapan Tag / Label / Aksesori (0–25)</span>
+                                    <span>Kelengkapan Box / Tag / Aksesori (0–25)</span>
                                     <strong id="valTag"><?= $defTag ?></strong>
                                 </label>
                                 <input type="range" id="tag_completeness_score" min="0" max="25" value="<?= $defTag ?>" class="qc-range">
@@ -450,14 +450,16 @@ include __DIR__ . '/includes/header.php';
 
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;">
                                 <div class="form-group mb-1">
-                                    <label class="form-label" for="actual_width_cm">Lebar Aktual (cm)</label>
-                                    <input type="number" step="0.5" min="1" max="999.9" id="actual_width_cm"
-                                           class="form-control" value="<?= htmlspecialchars((string) $defWidth) ?>" required>
+                                    <label class="form-label" for="actual_width_cm">Lebar Aktual (cm &middot; Opsional)</label>
+                                    <input type="number" step="0.5" min="0" max="999.9" id="actual_width_cm"
+                                           class="form-control" value="<?= htmlspecialchars((string) $defWidth) ?>"
+                                           placeholder="Opsional (untuk fashion)">
                                 </div>
                                 <div class="form-group mb-1">
-                                    <label class="form-label" for="actual_length_cm">Panjang Aktual (cm)</label>
-                                    <input type="number" step="0.5" min="1" max="999.9" id="actual_length_cm"
-                                           class="form-control" value="<?= htmlspecialchars((string) $defLength) ?>" required>
+                                    <label class="form-label" for="actual_length_cm">Panjang Aktual (cm &middot; Opsional)</label>
+                                    <input type="number" step="0.5" min="0" max="999.9" id="actual_length_cm"
+                                           class="form-control" value="<?= htmlspecialchars((string) $defLength) ?>"
+                                           placeholder="Opsional (untuk fashion)">
                                 </div>
                             </div>
 
@@ -762,6 +764,8 @@ include __DIR__ . '/includes/header.php';
             const submitBtn = document.getElementById('approveQcBtn');
             submitBtn.disabled = true;
 
+            const rawW = document.getElementById('actual_width_cm').value.trim();
+            const rawL = document.getElementById('actual_length_cm').value.trim();
             const payload = {
                 action: 'approve',
                 item_id: itemId,
@@ -769,8 +773,8 @@ include __DIR__ . '/includes/header.php';
                 stitching_score: parseInt(document.getElementById('stitching_score').value, 10),
                 stain_score: parseInt(document.getElementById('stain_score').value, 10),
                 tag_completeness_score: parseInt(document.getElementById('tag_completeness_score').value, 10),
-                actual_width_cm: parseFloat(document.getElementById('actual_width_cm').value),
-                actual_length_cm: parseFloat(document.getElementById('actual_length_cm').value),
+                actual_width_cm: rawW !== '' ? parseFloat(rawW) : null,
+                actual_length_cm: rawL !== '' ? parseFloat(rawL) : null,
                 qc_summary: document.getElementById('qc_summary').value.trim(),
                 defect_pins: pins
             };

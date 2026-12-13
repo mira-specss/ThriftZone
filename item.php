@@ -228,11 +228,7 @@ include __DIR__ . '/includes/header.php';
         <!-- Digital Product Passport + Meta -->
         <div class="passport-meta-box">
             <span><i class="bi bi-qr-code"></i> Product Passport: <code><?= htmlspecialchars($item['asset_uid']) ?></code></span>
-            <span><i class="bi bi-person-fill"></i> Target: <strong><?= htmlspecialchars($item['target']) ?></strong></span>
-            <?php if ($item['size']): ?>
-                <span><i class="bi bi-tag"></i> Ukuran Tag: <strong><?= htmlspecialchars($item['size']) ?></strong></span>
-            <?php endif; ?>
-            <?php if ($hasGrading): ?>
+            <?php if ($hasGrading && (float) ($item['actual_width_cm'] ?? 0) > 0 && (float) ($item['actual_length_cm'] ?? 0) > 0): ?>
                 <span>
                     <i class="bi bi-rulers" style="color:var(--color-teal)"></i>
                     Ukuran Aktual QC:
@@ -264,6 +260,11 @@ include __DIR__ . '/includes/header.php';
                     <?php endif; ?>
                     <i class="bi bi-chevron-right" style="font-size:11px;color:var(--color-gray);"></i>
                 </a>
+                <?php if (!isset($_SESSION['user_id']) || (int) $_SESSION['user_id'] !== (int) $item['user_id']): ?>
+                    <a href="/chat.php?to=<?= (int) $item['user_id'] ?>&item_id=<?= (int) $item['id'] ?>" class="btn btn-secondary btn-sm" style="padding:4px 12px;font-size:12px;">
+                        <i class="bi bi-chat-dots"></i> Chat Penjual
+                    </a>
+                <?php endif; ?>
             </span>
         </div>
 
@@ -288,10 +289,10 @@ include __DIR__ . '/includes/header.php';
             <div class="qc-bars-grid">
                 <?php
                     $metrics = [
-                        ['label' => 'Warna',           'val' => (int) $item['color_score']],
-                        ['label' => 'Jahitan',         'val' => (int) $item['stitching_score']],
-                        ['label' => 'Bebas Noda',      'val' => (int) $item['stain_score']],
-                        ['label' => 'Kelengkapan Tag', 'val' => (int) $item['tag_completeness_score']],
+                        ['label' => 'Fisik & Warna',     'val' => (int) $item['color_score']],
+                        ['label' => 'Struktur / Fungsi', 'val' => (int) $item['stitching_score']],
+                        ['label' => 'Kebersihan',        'val' => (int) $item['stain_score']],
+                        ['label' => 'Kelengkapan',       'val' => (int) $item['tag_completeness_score']],
                     ];
                     foreach ($metrics as $m):
                         $pct = min(100, (int) round(($m['val'] / 25) * 100));
@@ -359,6 +360,11 @@ include __DIR__ . '/includes/header.php';
                     <i class="bi <?= $wished ? 'bi-heart-fill' : 'bi-heart' ?>"></i>
                     <?= $wished ? 'Di Wishlist' : 'Tambah Wishlist' ?>
                 </button>
+                <?php if ((int) $_SESSION['user_id'] !== (int) $item['user_id']): ?>
+                    <a href="/chat.php?to=<?= (int) $item['user_id'] ?>&item_id=<?= (int) $item['id'] ?>" class="btn btn-secondary">
+                        <i class="bi bi-chat-dots-fill"></i> Tanya Kondisi
+                    </a>
+                <?php endif; ?>
             </div>
             <?php else: ?>
             <div class="alert alert-info">

@@ -11,9 +11,10 @@
 
 require_once __DIR__ . '/v2_helpers.php';
 
-// Count cart, wishlist, QC queue, Admin order queue & current user role
+// Count cart, wishlist, unread chats, QC queue, Admin order queue & current user role
 $cartCount         = 0;
 $wishlistCount     = 0;
+$unreadChatCount   = 0;
 $qcQueueCount      = 0;
 $pendingOrderCount = 0;
 $currentUser       = null;
@@ -23,8 +24,9 @@ if (isset($_SESSION['user_id'])) {
     try {
         $db = getDB();
 
-        $currentUser = getCurrentUser($db);
-        $isAdminQc   = ($currentUser && ($currentUser['role'] ?? 'member') === 'admin_qc');
+        $currentUser     = getCurrentUser($db);
+        $isAdminQc       = ($currentUser && ($currentUser['role'] ?? 'member') === 'admin_qc');
+        $unreadChatCount = getUnreadMessageCount($db, (int) $_SESSION['user_id']);
 
         $stmt = $db->prepare('SELECT COUNT(*) FROM cart_items WHERE user_id = ?');
         $stmt->execute([$_SESSION['user_id']]);
@@ -89,7 +91,7 @@ if (isset($_SESSION['user_id'])) {
                 type="search"
                 name="q"
                 class="search-input"
-                placeholder="Cari barang preloved…"
+                placeholder="Cari barang preloved atau toko/penjual…"
                 value="<?= htmlspecialchars($_GET['q'] ?? '') ?>"
                 aria-label="Search items"
             >
@@ -117,6 +119,15 @@ if (isset($_SESSION['user_id'])) {
                 <a href="/sell.php" class="nav-btn btn-sell" title="Titip Jual (Consignment)">
                     <i class="bi bi-plus-circle"></i>
                     <span class="nav-label">Jual</span>
+                </a>
+
+                <!-- Direct Chat -->
+                <a href="/chat.php" class="nav-icon-link" title="Pesan / Chat Penjual">
+                    <i class="bi bi-chat-dots"></i>
+                    <?php if ($unreadChatCount > 0): ?>
+                        <span class="badge"><?= $unreadChatCount ?></span>
+                    <?php endif; ?>
+                    <span class="nav-label">Chat</span>
                 </a>
 
                 <!-- Wishlist -->
@@ -194,6 +205,12 @@ if (isset($_SESSION['user_id'])) {
                         <a href="/profile.php" class="profile-dropdown-item">
                             <i class="bi bi-person-circle"></i> Profil &amp; Jualan Saya
                         </a>
+                        <a href="/chat.php" class="profile-dropdown-item">
+                            <i class="bi bi-chat-dots"></i> Pesan / Chat
+                            <?php if ($unreadChatCount > 0): ?>
+                                <span class="dropdown-pill"><?= $unreadChatCount ?></span>
+                            <?php endif; ?>
+                        </a>
                         <a href="/orders.php" class="profile-dropdown-item">
                             <i class="bi bi-box-seam"></i> Pesanan Saya
                         </a>
@@ -250,6 +267,7 @@ if (isset($_SESSION['user_id'])) {
             <a href="/profile.php"><i class="bi bi-person-circle"></i> Profil &amp; Jualan Saya</a>
             <a href="/profile.php?tab=settings"><i class="bi bi-sliders"></i> Pengaturan Profil</a>
             <a href="/sell.php"><i class="bi bi-plus-circle"></i> Titip Jual (Consignment)</a>
+            <a href="/chat.php"><i class="bi bi-chat-dots"></i> Pesan / Chat <?= $unreadChatCount > 0 ? "($unreadChatCount)" : '' ?></a>
             <a href="/wishlist.php"><i class="bi bi-heart"></i> Wishlist <?= $wishlistCount > 0 ? "($wishlistCount)" : '' ?></a>
             <a href="/cart.php"><i class="bi bi-bag"></i> Keranjang <?= $cartCount > 0 ? "($cartCount)" : '' ?></a>
             <a href="/orders.php"><i class="bi bi-box-seam"></i> Pesanan Saya</a>

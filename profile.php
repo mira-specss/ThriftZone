@@ -139,6 +139,13 @@ if ($isPublicMode) {
                         </span>
                     </div>
                 </div>
+                <?php if (!$isSelf): ?>
+                    <div class="profile-hero-actions">
+                        <a href="/chat.php?to=<?= (int) $seller['id'] ?>" class="btn btn-primary btn-sm">
+                            <i class="bi bi-chat-dots-fill"></i> Chat Penjual
+                        </a>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <div class="profile-stats-strip">

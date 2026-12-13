@@ -19,14 +19,8 @@ $userId    = (int) $_SESSION['user_id'];
 $errors    = [];
 $old       = [];
 
-// Sub-types per category (must match database.sql)
-$subtypes = [
-    1 => ['Clothes', 'Shoes', 'Bags', 'Accessories'],
-    2 => ['Books', 'Vinyl & CDs', 'Games', 'Movies'],
-    3 => ['Kitchenware', 'Home Decor', 'Electronics', 'Tools'],
-    4 => ['Toys', 'Figurines', 'Trading Cards', 'Coins & Stamps'],
-    5 => ['Anything else'],
-];
+// Curated MECE sub-types per category (single source of truth)
+$subtypes = getCategorySubtypes();
 
 $couriers = [
     'JNE',
@@ -52,9 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $old['description']     = trim($_POST['description']     ?? '');
     $old['category_id']     = (int) ($_POST['category_id']   ?? 0);
     $old['subtype']         = trim($_POST['subtype']         ?? '');
-    $old['target']          = trim($_POST['target']          ?? '');
     $old['condition']       = trim($_POST['condition']       ?? '');
-    $old['size']            = trim($_POST['size']            ?? '');
     $old['price']           = trim($_POST['price']           ?? '');
     $old['courier_name']    = trim($_POST['courier_name']    ?? '');
     $old['tracking_number'] = trim($_POST['tracking_number'] ?? '');
@@ -65,9 +57,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if (!$old['category_id']) {
         $errors['category_id'] = 'Pilih kategori.';
-    }
-    if (!in_array($old['target'], ['Women', 'Men', 'Unisex', 'Toddler'], true)) {
-        $errors['target'] = 'Pilih target pembeli.';
     }
     if (!in_array($old['condition'], ['Like new', 'Good', 'Fair'], true)) {
         $errors['condition'] = 'Pilih estimasi kondisi awal.';
@@ -116,9 +105,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $old['title'],
                 $old['description'],
                 $old['subtype'] ?: null,
-                $old['target'],
+                'Unisex',
                 $old['condition'],
-                $old['size'] ?: null,
+                null,
                 $price,
                 $photoPath,
                 $assetUid,
@@ -232,7 +221,7 @@ include __DIR__ . '/includes/header.php';
                     type="text" id="title" name="title"
                     class="form-control <?= isset($errors['title']) ? 'is-invalid' : '' ?>"
                     value="<?= htmlspecialchars($old['title'] ?? '') ?>"
-                    placeholder="Contoh: Jaket Denim Levi's Vintage ukuran L"
+                    placeholder="Contoh: Motherboard ASUS ROG Z590 / Jaket Denim Vintage"
                     maxlength="200"
                     required
                 >
@@ -281,21 +270,8 @@ include __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Target & Initial Condition -->
+            <!-- Initial Condition & Price -->
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-                <div class="form-group">
-                    <label class="form-label" for="target">Target <span style="color:var(--color-danger)">*</span></label>
-                    <select id="target" name="target" class="form-control <?= isset($errors['target']) ? 'is-invalid' : '' ?>" required>
-                        <option value="">-- Pilih --</option>
-                        <?php foreach (['Women', 'Men', 'Unisex', 'Toddler'] as $t): ?>
-                        <option value="<?= $t ?>" <?= (isset($old['target']) && $old['target'] === $t) ? 'selected' : '' ?>><?= $t ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <?php if (isset($errors['target'])): ?>
-                        <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['target']) ?></div>
-                    <?php endif; ?>
-                </div>
-
                 <div class="form-group">
                     <label class="form-label" for="condition">Estimasi Kondisi Awal <span style="color:var(--color-danger)">*</span></label>
                     <select id="condition" name="condition" class="form-control <?= isset($errors['condition']) ? 'is-invalid' : '' ?>" required>
@@ -307,20 +283,6 @@ include __DIR__ . '/includes/header.php';
                     <?php if (isset($errors['condition'])): ?>
                         <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['condition']) ?></div>
                     <?php endif; ?>
-                </div>
-            </div>
-
-            <!-- Size & Price -->
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-                <div class="form-group">
-                    <label class="form-label" for="size">Ukuran Tag</label>
-                    <input
-                        type="text" id="size" name="size"
-                        class="form-control"
-                        value="<?= htmlspecialchars($old['size'] ?? '') ?>"
-                        placeholder="S / M / L / 42 / Free Size"
-                        maxlength="30"
-                    >
                 </div>
 
                 <div class="form-group">
