@@ -98,9 +98,9 @@ try {
 
     // V2 Seed Checks
     $qcStmt = $db->prepare("SELECT id, email, role, password FROM users WHERE email = ?");
-    $qcStmt->execute(['qc@thriftzone.id']);
+    $qcStmt->execute(['admintz@thriftzone.id']);
     $qcAdmin = $qcStmt->fetch();
-    assertEquals('admin_qc', $qcAdmin['role'] ?? null, "Seed akun Admin QC (qc@thriftzone.id) memiliki role admin_qc");
+    assertEquals('admin_qc', $qcAdmin['role'] ?? null, "Seed akun Admin QC (admintz@thriftzone.id) memiliki role admin_qc");
     assertTrue(password_verify('password123', $qcAdmin['password'] ?? ''), "Password akun Admin QC cocok dengan 'password123'");
 
     $pkgRowActive = $db->query("SELECT name, unit_cost, stock_qty FROM eco_packaging_materials WHERE is_active = TRUE ORDER BY unit_cost ASC, id ASC LIMIT 1")->fetch();

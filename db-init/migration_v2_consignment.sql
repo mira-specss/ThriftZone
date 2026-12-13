@@ -251,11 +251,18 @@ INSERT INTO eco_impact_benchmarks (category_id, subtype, co2_saved_kg, water_sav
 SELECT id, 'General', 3.00, 450.00, 40 FROM categories WHERE name = 'Other'
 ON CONFLICT (category_id, subtype) DO NOTHING;
 
--- Seed akun demo Admin QC (password: "password123")
+-- Migrasi akun Admin QC lama (jika ada) & pastikan akun admintz@thriftzone.id tersedia (password: "password123")
+UPDATE users
+SET email    = 'admintz@thriftzone.id',
+    password = '$2y$10$sYmMIQtMoUcAXafn/U23B.O/TB59xPck46.QHJVqG1RWkJ4ooL21e',
+    role     = 'admin_qc'
+WHERE email = 'qc@thriftzone.id'
+  AND NOT EXISTS (SELECT 1 FROM users WHERE email = 'admintz@thriftzone.id');
+
 INSERT INTO users (name, email, password, role)
 VALUES (
     'Admin QC ThriftZone',
-    'qc@thriftzone.id',
+    'admintz@thriftzone.id',
     '$2y$10$sYmMIQtMoUcAXafn/U23B.O/TB59xPck46.QHJVqG1RWkJ4ooL21e',
     'admin_qc'
 )
