@@ -39,7 +39,11 @@ if (isset($_SESSION['user_id'])) {
                 "SELECT COUNT(*) FROM items WHERE consignment_status IN ('PENDING_INBOUND', 'IN_QC')"
             )->fetchColumn();
             $pendingOrderCount = (int) $db->query(
-                "SELECT COUNT(*) FROM orders WHERE status IN ('Paid', 'Packed')"
+                "SELECT
+                    (SELECT COUNT(*) FROM orders WHERE status IN ('Paid', 'Packed')
+                        OR (status = 'Pending Payment' AND payment_proof IS NOT NULL))
+                    +
+                    (SELECT COUNT(*) FROM seller_withdrawals WHERE withdrawal_status = 'PENDING')"
             )->fetchColumn();
         }
     } catch (PDOException $e) {

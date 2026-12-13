@@ -157,15 +157,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $lineSplits[$ci['id']]  = $split;
                 }
 
-                $calcTotal = $calcSubtotal + $shipping + $pkgCostToSave;
+                $baseTotal  = $calcSubtotal + $shipping + $pkgCostToSave;
+                $uniqueCode = generatePaymentUniqueCode($db, $baseTotal);
+                $calcTotal  = $baseTotal + $uniqueCode;
 
-                // 4. Create order with Escrow HELD
+                // 4. Create order with Escrow HELD & unique 3-digit QRIS verification code
                 $insOrder = $db->prepare(
                     "INSERT INTO orders
                        (user_id, fullname, address, phone, postal,
                         subtotal, shipping, packaging_id, packaging_cost,
-                        platform_fee_total, seller_payout_total, escrow_status, total)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?)
+                        platform_fee_total, seller_payout_total, escrow_status,
+                        payment_unique_code, total)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?, ?)
                      RETURNING id"
                 );
                 $insOrder->execute([
@@ -180,6 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pkgCostToSave,
                     round($calcPlatformFeeTotal, 2),
                     round($calcSellerPayoutTotal, 2),
+                    $uniqueCode,
                     $calcTotal,
                 ]);
                 $orderId = (int) $insOrder->fetchColumn();
@@ -417,9 +421,13 @@ include __DIR__ . '/includes/header.php';
                 </span>
             </div>
             <div class="cart-summary-row">
-                <span style="font-weight:700;">Total Bayar</span>
+                <span>Kode Unik Verifikasi QRIS</span>
+                <span style="color:var(--color-gray);font-size:12px;">+Rp1–999 (otomatis)</span>
+            </div>
+            <div class="cart-summary-row">
+                <span style="font-weight:700;">Estimasi Total</span>
                 <span style="color:var(--color-teal);font-weight:700;font-size:18px;">
-                    Rp<?= number_format($total, 0, ',', '.') ?>
+                    Rp<?= number_format($total, 0, ',', '.') ?>+
                 </span>
             </div>
         </div>

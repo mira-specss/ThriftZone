@@ -21,11 +21,13 @@ $userId    = (int) $_SESSION['user_id'];
 try {
     $db = getDB();
 
-    // Load orders with eco-packaging metadata (newest first)
+    // Load orders with eco-packaging & payment verification metadata (newest first)
     $stmt = $db->prepare(
         'SELECT o.id, o.fullname, o.address, o.phone, o.subtotal, o.shipping,
                 o.packaging_cost, o.platform_fee_total, o.seller_payout_total,
-                o.escrow_status, o.total, o.status, o.created_at, o.eta, o.completed_at,
+                o.escrow_status, o.payment_unique_code, o.payment_proof,
+                o.payment_submitted_at, o.payment_rejection_note,
+                o.total, o.status, o.created_at, o.eta, o.completed_at,
                 pm.name AS packaging_name
          FROM orders o
          LEFT JOIN eco_packaging_materials pm ON pm.id = o.packaging_id
@@ -93,9 +95,15 @@ include __DIR__ . '/includes/header.php';
                 $css         = $statusClass[$order['status']] ?? 'status-pending';
                 $escInfo     = $escrowMeta[$order['escrow_status'] ?? 'HELD'] ?? $escrowMeta['HELD'];
                 $cancelled   = ($order['status'] === 'Cancelled');
+                $isVerifying = ($order['status'] === 'Pending Payment' && !empty($order['payment_proof']));
+                $isRejectedProof = ($order['status'] === 'Pending Payment' && empty($order['payment_proof']) && !empty($order['payment_rejection_note']));
                 $canComplete = in_array($order['status'], ['Paid', 'Packed', 'Shipped'], true)
                                && (($order['escrow_status'] ?? 'HELD') === 'HELD');
                 $isCompleted = ($order['status'] === 'Delivered' && ($order['escrow_status'] ?? '') === 'RELEASED');
+                $displayStatus = $isCompleted
+                    ? 'Selesai (Delivered)'
+                    : ($isVerifying ? 'Menunggu Verifikasi Pembayaran' : $order['status']);
+                $displayCss = $isVerifying ? 'status-packed' : $css;
             ?>
             <div class="order-card"<?= $cancelled ? ' style="opacity:.8;"' : '' ?>>
                 <!-- Order header -->
@@ -115,8 +123,8 @@ include __DIR__ . '/includes/header.php';
                         <span class="order-status <?= $escInfo['class'] ?>" style="font-size:11px;">
                             <i class="bi bi-shield-lock"></i> <?= htmlspecialchars($escInfo['label']) ?>
                         </span>
-                        <span class="order-status <?= $css ?>">
-                            <?= htmlspecialchars($isCompleted ? 'Selesai (Delivered)' : $order['status']) ?>
+                        <span class="order-status <?= $displayCss ?>">
+                            <?= htmlspecialchars($displayStatus) ?>
                         </span>
                     </div>
                 </div>
@@ -172,16 +180,19 @@ include __DIR__ . '/includes/header.php';
                             </div>
                         <?php endif; ?>
                         <?php
-                            $fulfillmentHint = match ($order['status']) {
-                                'Paid'    => 'Pembayaran diterima — sedang antre dikemas di Gudang QC ThriftZone.',
-                                'Packed'  => 'Sudah dikemas dengan Reused Box + Stiker ThriftZone, siap diserahkan ke kurir.',
-                                'Shipped' => 'Paket sedang dalam pengiriman ke alamatmu. Klik "Pesanan Selesai" setelah barang diterima.',
+                            $fulfillmentHint = match (true) {
+                                $isVerifying     => 'Bukti pembayaran QRIS sudah diterima — Admin sedang mencocokkan mutasi.',
+                                $isRejectedProof => 'Bukti pembayaran ditolak Admin: ' . $order['payment_rejection_note'],
+                                $order['status'] === 'Paid'    => 'Pembayaran terverifikasi — sedang antre dikemas di Gudang QC ThriftZone.',
+                                $order['status'] === 'Packed'  => 'Sudah dikemas dengan Reused Box + Stiker ThriftZone, siap diserahkan ke kurir.',
+                                $order['status'] === 'Shipped' => 'Paket sedang dalam pengiriman ke alamatmu. Klik "Pesanan Selesai" setelah barang diterima.',
                                 default   => '',
                             };
                         ?>
                         <?php if ($fulfillmentHint !== ''): ?>
-                            <div style="font-size:12px;color:var(--color-navy);margin-top:2px;">
-                                <i class="bi bi-truck" style="color:var(--color-teal)"></i> <?= htmlspecialchars($fulfillmentHint) ?>
+                            <div style="font-size:12px;color:<?= $isRejectedProof ? '#991b1b' : 'var(--color-navy)' ?>;margin-top:2px;">
+                                <i class="bi <?= $isRejectedProof ? 'bi-exclamation-triangle-fill' : 'bi-truck' ?>" style="color:<?= $isRejectedProof ? '#dc2626' : 'var(--color-teal)' ?>"></i>
+                                <?= htmlspecialchars($fulfillmentHint) ?>
                             </div>
                         <?php endif; ?>
                     </div>
@@ -192,6 +203,9 @@ include __DIR__ . '/includes/header.php';
                             + Ongkir Rp<?= number_format($order['shipping'], 0, ',', '.') ?>
                             <?php if ((float) $order['packaging_cost'] > 0): ?>
                                 + Kemasan Rp<?= number_format((float) $order['packaging_cost'], 0, ',', '.') ?>
+                            <?php endif; ?>
+                            <?php if ((int) ($order['payment_unique_code'] ?? 0) > 0): ?>
+                                + Kode Unik Rp<?= (int) $order['payment_unique_code'] ?>
                             <?php endif; ?>
                         </div>
                         <div style="font-size:19px;font-weight:700;color:var(--color-teal);">
@@ -205,7 +219,8 @@ include __DIR__ . '/includes/header.php';
                                     <i class="bi bi-x-circle"></i> Batalkan
                                 </button>
                                 <a href="/payment.php?order_id=<?= $order['id'] ?>" class="btn btn-primary btn-sm">
-                                    <i class="bi bi-credit-card"></i> Bayar Sekarang
+                                    <i class="bi bi-<?= $isVerifying ? 'receipt' : 'credit-card' ?>"></i>
+                                    <?= $isVerifying ? 'Lihat Bukti Bayar' : ($isRejectedProof ? 'Upload Ulang Bukti' : 'Bayar & Upload Bukti') ?>
                                 </a>
                             </div>
                         <?php elseif ($canComplete): ?>

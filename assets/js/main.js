@@ -351,35 +351,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /* Payment: "I have paid" button */
-    const paidBtn = document.getElementById('paidBtn');
-    if (paidBtn) {
-        paidBtn.addEventListener('click', async function () {
-            const orderId = this.dataset.orderId;
-            paidBtn.disabled = true;
-            paidBtn.textContent = 'Memproses…';
-            try {
-                const res = await fetch('/api/payment.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ order_id: orderId })
-                });
-                const data = await res.json();
-                if (data.success) {
-                    window.location.href = '/thankyou.php?order_id=' + orderId;
-                } else {
-                    showToast(data.message || 'Gagal.', 'error');
-                    paidBtn.disabled = false;
-                    paidBtn.textContent = 'Saya Sudah Bayar';
-                }
-            } catch {
-                showToast('Koneksi error.', 'error');
-                paidBtn.disabled = false;
-                paidBtn.textContent = 'Saya Sudah Bayar';
-            }
-        });
-    }
-
 });
 
 /* Cancel order (payment page + My Orders) */

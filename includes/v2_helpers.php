@@ -353,10 +353,10 @@ function getInboundStatusMeta(string $status): array {
 }
 
 /**
- * Validates and moves an uploaded product photo into uploads/ (max 10 MB).
- * Supports JPG/JPEG, PNG, WEBP, GIF, AVIF, HEIC/HEIF.
+ * Validates and moves an uploaded image into uploads/ (max 10 MB).
+ * Supports browser-renderable formats: JPG/JPEG, PNG, WEBP, GIF, AVIF.
  */
-function handleProductPhotoUpload(array $file, string $uploadDir): array {
+function handleProductPhotoUpload(array $file, string $uploadDir, string $prefix = ''): array {
     $uploadErr = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
     if ($uploadErr !== UPLOAD_ERR_OK) {
         $msg = match ($uploadErr) {
@@ -409,8 +409,9 @@ function handleProductPhotoUpload(array $file, string $uploadDir): array {
         return ['success' => false, 'message' => 'Folder uploads/ belum dapat ditulis oleh server.'];
     }
 
-    $filename = bin2hex(random_bytes(12)) . '.' . $mimeExtMap[$mime];
-    $destPath = $destDir . $filename;
+    $safePrefix = preg_replace('/[^a-z0-9_-]/i', '', $prefix);
+    $filename   = ($safePrefix !== '' ? $safePrefix . '_' : '') . bin2hex(random_bytes(12)) . '.' . $mimeExtMap[$mime];
+    $destPath   = $destDir . $filename;
 
     if (!move_uploaded_file($file['tmp_name'], $destPath)) {
         return ['success' => false, 'message' => 'Gagal memindahkan file foto ke folder uploads/. Silakan coba lagi.'];
@@ -418,4 +419,20 @@ function handleProductPhotoUpload(array $file, string $uploadDir): array {
 
     @chmod($destPath, 0644);
     return ['success' => true, 'path' => 'uploads/' . $filename];
+}
+
+/**
+ * Generates a unique 3-digit payment code (1..999) so static QRIS mutations
+ * can be matched unambiguously against active Pending Payment orders.
+ */
+function generatePaymentUniqueCode(PDO $db, int $baseTotal): int {
+    $check = $db->prepare("SELECT 1 FROM orders WHERE status = 'Pending Payment' AND total = ? LIMIT 1");
+    for ($i = 0; $i < 25; $i++) {
+        $code = random_int(1, 999);
+        $check->execute([$baseTotal + $code]);
+        if (!$check->fetchColumn()) {
+            return $code;
+        }
+    }
+    return random_int(1, 999);
 }

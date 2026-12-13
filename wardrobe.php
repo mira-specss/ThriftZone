@@ -24,6 +24,7 @@ $user          = null;
 $wardrobeItems = [];
 $ecoLogs       = [];
 $payoutLogs    = [];
+$withdrawLogs  = [];
 $escrowHeldSum = 0.0;
 $escrowHeldCnt = 0;
 
@@ -97,6 +98,19 @@ try {
     );
     $pStmt->execute([$userId]);
     $payoutLogs = $pStmt->fetchAll();
+
+    // Load Seller withdrawal requests history
+    $wdLogStmt = $db->prepare(
+        'SELECT id, amount, bank_name, account_number, account_holder,
+                withdrawal_status, transfer_reference, transfer_proof,
+                admin_notes, processed_at, created_at
+         FROM seller_withdrawals
+         WHERE seller_id = ?
+         ORDER BY created_at DESC
+         LIMIT 15'
+    );
+    $wdLogStmt->execute([$userId]);
+    $withdrawLogs = $wdLogStmt->fetchAll();
 } catch (PDOException $e) {
     $user = $user ?? [
         'name'                   => $_SESSION['user_name'] ?? 'Member',
@@ -128,6 +142,12 @@ $payoutStatusMeta = [
     'ESCROW_HELD' => ['label' => 'Ditahan Escrow', 'class' => 'status-pending'],
     'SETTLED'     => ['label' => 'Cair ke Wallet', 'class' => 'status-delivered'],
     'CANCELLED'   => ['label' => 'Dibatalkan',     'class' => 'status-cancelled'],
+];
+
+$withdrawStatusMeta = [
+    'PENDING'  => ['label' => 'Menunggu Transfer Admin', 'class' => 'status-pending'],
+    'PAID'     => ['label' => 'Sudah Ditransfer',        'class' => 'status-delivered'],
+    'REJECTED' => ['label' => 'Ditolak (Saldo Kembali)', 'class' => 'status-cancelled'],
 ];
 
 include __DIR__ . '/includes/header.php';
@@ -211,6 +231,16 @@ include __DIR__ . '/includes/header.php';
                     Payout bersih (80%) otomatis cair saat pembeli menekan Pesanan Selesai.
                 <?php endif; ?>
             </div>
+            <button
+                type="button"
+                id="openWithdrawModalBtn"
+                class="btn btn-primary btn-sm"
+                style="margin-top:auto;width:100%;"
+                <?= $walletBal < 10000 ? 'disabled title="Minimal saldo Rp10.000 untuk ditarik"' : '' ?>
+            >
+                <i class="bi bi-bank"></i>
+                <?= $walletBal >= 10000 ? 'Tarik Saldo ke Bank / E-Wallet' : 'Min. Tarik Rp10.000' ?>
+            </button>
         </div>
     </section>
 
@@ -409,8 +439,132 @@ include __DIR__ . '/includes/header.php';
         </div>
     </section>
 
+    <!-- 4. Seller Withdrawal History -->
+    <section class="mt-3" style="margin-top:24px;">
+        <div class="history-card">
+            <h3><i class="bi bi-bank2" style="color:var(--color-teal)"></i> Riwayat Penarikan Saldo (Withdraw ke Bank / E-Wallet)</h3>
+            <?php if (empty($withdrawLogs)): ?>
+                <p class="text-muted" style="font-size:13px;">Belum ada pengajuan penarikan saldo. Saat saldo Wallet Seller minimal Rp10.000, klik <strong>Tarik Saldo ke Bank / E-Wallet</strong> di atas.</p>
+            <?php else: ?>
+                <div style="overflow-x:auto;">
+                    <table class="cart-table compact-table">
+                        <thead>
+                            <tr>
+                                <th>ID &amp; Tanggal</th>
+                                <th>Rekening Tujuan</th>
+                                <th>Nominal</th>
+                                <th>Status &amp; Referensi Transfer</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($withdrawLogs as $wl): ?>
+                            <?php $wm = $withdrawStatusMeta[$wl['withdrawal_status']] ?? $withdrawStatusMeta['PENDING']; ?>
+                            <tr>
+                                <td>
+                                    <strong>#WD-<?= str_pad((string) $wl['id'], 5, '0', STR_PAD_LEFT) ?></strong>
+                                    <div style="font-size:11px;color:var(--color-gray);"><?= date('d M Y, H:i', strtotime($wl['created_at'])) ?></div>
+                                </td>
+                                <td>
+                                    <strong><?= htmlspecialchars($wl['bank_name']) ?></strong> &mdash; <code><?= htmlspecialchars($wl['account_number']) ?></code>
+                                    <div style="font-size:11px;color:var(--color-gray);">a.n. <?= htmlspecialchars($wl['account_holder']) ?></div>
+                                </td>
+                                <td style="font-weight:700;color:var(--color-teal);white-space:nowrap;">
+                                    Rp<?= number_format((float) $wl['amount'], 0, ',', '.') ?>
+                                </td>
+                                <td>
+                                    <span class="order-status <?= $wm['class'] ?>" style="font-size:10px;padding:2px 8px;">
+                                        <?= htmlspecialchars($wm['label']) ?>
+                                    </span>
+                                    <?php if (!empty($wl['transfer_reference'])): ?>
+                                        <div style="font-size:11px;color:var(--color-navy);margin-top:3px;">
+                                            Ref: <code><?= htmlspecialchars($wl['transfer_reference']) ?></code>
+                                            <?php if (!empty($wl['transfer_proof'])): ?>
+                                                &bull; <a href="/<?= htmlspecialchars($wl['transfer_proof']) ?>" target="_blank">Lihat Bukti Transfer</a>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if (!empty($wl['admin_notes'])): ?>
+                                        <div style="font-size:11px;color:<?= $wl['withdrawal_status'] === 'REJECTED' ? '#991b1b' : 'var(--color-gray)' ?>;margin-top:3px;">
+                                            Catatan Admin: <?= htmlspecialchars($wl['admin_notes']) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
 </div>
 </main>
+
+<!-- Seller Withdraw Modal -->
+<div class="tz-modal-backdrop" id="withdrawModal" hidden>
+    <div class="tz-modal" role="dialog" aria-modal="true" aria-labelledby="wdModalTitle">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 id="wdModalTitle" style="font-size:18px;font-weight:700;">
+                <i class="bi bi-bank" style="color:var(--color-teal)"></i> Tarik Saldo Seller
+            </h3>
+            <button type="button" class="filter-close" id="closeWithdrawModal" aria-label="Tutup">&times;</button>
+        </div>
+
+        <div class="alert alert-info" style="font-size:12px;margin-bottom:14px;">
+            <i class="bi bi-wallet2"></i>
+            <div>
+                Saldo tersedia untuk ditarik:
+                <strong>Rp<?= number_format($walletBal, 0, ',', '.') ?></strong><br>
+                Admin ThriftZone akan mentransfer langsung dari rekening bank/QRIS pusat ke rekening tujuan Anda.
+            </div>
+        </div>
+
+        <form id="withdrawForm">
+            <div class="form-group">
+                <label class="form-label" for="wdAmount">Nominal Penarikan (Rp) <span style="color:var(--color-danger)">*</span></label>
+                <input type="number" id="wdAmount" class="form-control" min="10000" max="<?= (int) floor($walletBal) ?>"
+                       value="<?= (int) floor($walletBal) ?>" required>
+                <small class="text-muted" style="font-size:11px;">Minimal Rp10.000 · Maksimal Rp<?= number_format(floor($walletBal), 0, ',', '.') ?></small>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="wdBank">Bank / E-Wallet Tujuan <span style="color:var(--color-danger)">*</span></label>
+                <select id="wdBank" class="form-control" required>
+                    <option value="">-- Pilih Bank / E-Wallet --</option>
+                    <option value="BCA">BCA</option>
+                    <option value="Mandiri">Bank Mandiri</option>
+                    <option value="BNI">BNI</option>
+                    <option value="BRI">BRI</option>
+                    <option value="BSI">BSI</option>
+                    <option value="SeaBank">SeaBank</option>
+                    <option value="Bank Jago">Bank Jago</option>
+                    <option value="GoPay">GoPay</option>
+                    <option value="OVO">OVO</option>
+                    <option value="DANA">DANA</option>
+                    <option value="ShopeePay">ShopeePay</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="wdAccNum">Nomor Rekening / No. HP E-Wallet <span style="color:var(--color-danger)">*</span></label>
+                <input type="text" id="wdAccNum" class="form-control" placeholder="Contoh: 1234567890" maxlength="30" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="wdAccHolder">Nama Pemilik Rekening <span style="color:var(--color-danger)">*</span></label>
+                <input type="text" id="wdAccHolder" class="form-control" value="<?= htmlspecialchars($user['name']) ?>" maxlength="100" required>
+            </div>
+
+            <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="cancelWithdrawBtn">Batal</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="confirmWithdrawBtn">
+                    <i class="bi bi-send-fill"></i> Ajukan Pencairan Dana
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <!-- 1-Click Re-Thrift Modal -->
 <div class="tz-modal-backdrop" id="rethriftModal" hidden>
@@ -552,6 +706,58 @@ include __DIR__ . '/includes/header.php';
             submitBtn.disabled = false;
         }
     });
+
+    // ── Seller Withdraw Modal Script ────────────────────────
+    const wdModal    = document.getElementById('withdrawModal');
+    const wdOpenBtn  = document.getElementById('openWithdrawModalBtn');
+    const wdCloseBtn = document.getElementById('closeWithdrawModal');
+    const wdCancel   = document.getElementById('cancelWithdrawBtn');
+    const wdForm     = document.getElementById('withdrawForm');
+    const wdSubmit   = document.getElementById('confirmWithdrawBtn');
+
+    if (wdModal && wdOpenBtn && wdForm) {
+        function closeWdModal() {
+            wdModal.hidden = true;
+            document.body.classList.remove('no-scroll');
+        }
+        wdOpenBtn.addEventListener('click', function () {
+            wdModal.hidden = false;
+            document.body.classList.add('no-scroll');
+        });
+        wdCloseBtn?.addEventListener('click', closeWdModal);
+        wdCancel?.addEventListener('click', closeWdModal);
+        wdModal.addEventListener('click', e => { if (e.target === wdModal) closeWdModal(); });
+
+        wdForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            wdSubmit.disabled = true;
+            try {
+                const res = await fetch('/api/withdraw.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: 'request',
+                        amount: parseInt(document.getElementById('wdAmount').value, 10),
+                        bank_name: document.getElementById('wdBank').value,
+                        account_number: document.getElementById('wdAccNum').value.trim(),
+                        account_holder: document.getElementById('wdAccHolder').value.trim()
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast(data.message);
+                    closeWdModal();
+                    setTimeout(() => location.reload(), 900);
+                } else {
+                    showToast(data.message || 'Gagal mengajukan penarikan.', 'error');
+                    wdSubmit.disabled = false;
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                wdSubmit.disabled = false;
+            }
+        });
+    }
 })();
 </script>
 

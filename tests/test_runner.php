@@ -215,16 +215,20 @@ try {
     $pkgStockAfter = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE id = {$pkgId}")->fetchColumn();
     assertEquals($pkgStockBefore - 1, $pkgStockAfter, "V2: Stok Reused Packaging gudang berkurang 1 saat checkout");
 
-    $itemSplit  = calculateCommissionSplit(200000, TZ_COMMISSION_RATE);
-    $orderTotal = 200000 + TZ_DEFAULT_SHIPPING + $pkgCost;
+    $itemSplit   = calculateCommissionSplit(200000, TZ_COMMISSION_RATE);
+    $uniqueCode  = generatePaymentUniqueCode($db, 200000 + TZ_DEFAULT_SHIPPING + $pkgCost);
+    assertTrue($uniqueCode >= 1 && $uniqueCode <= 999, "V2: Kode unik pembayaran QRIS 3 digit valid ({$uniqueCode})");
+    $orderTotal  = 200000 + TZ_DEFAULT_SHIPPING + $pkgCost + $uniqueCode;
 
     $ordStmt = $db->prepare(
         "INSERT INTO orders
            (user_id, fullname, address, phone, postal, subtotal, shipping,
             packaging_id, packaging_cost, platform_fee_total, seller_payout_total,
-            escrow_status, status, total)
+            escrow_status, payment_unique_code, payment_proof, payment_sender_name,
+            payment_submitted_at, payment_verified_by, payment_verified_at, status, total)
          VALUES (?, 'Siti Buyer', 'Jl. Sirkular No. 10 Bandung', '081234567890', '40132',
-                 200000, 10000, ?, ?, ?, ?, 'HELD', 'Paid', ?)
+                 200000, 10000, ?, ?, ?, ?, 'HELD', ?, 'uploads/test_pay.png', 'Siti - GoPay',
+                 NOW(), ?, NOW(), 'Paid', ?)
          RETURNING id"
     );
     $ordStmt->execute([
@@ -233,6 +237,8 @@ try {
         $pkgCost,
         $itemSplit['commission_amount'],
         $itemSplit['seller_net_amount'],
+        $uniqueCode,
+        $qcAdminId,
         $orderTotal,
     ]);
     $v2OrderId = (int) $ordStmt->fetchColumn();
@@ -284,6 +290,22 @@ try {
 
     $sellerWalletAfter = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
     assertEquals(round($sellerWalletBefore + 160000.0, 2), round($sellerWalletAfter, 2), "V2: Saldo wallet Seller bertambah Rp160.000 (80%) setelah Escrow cair");
+
+    // Step 4B: Seller requests withdrawal -> wallet deducted -> Admin marks PAID
+    $db->prepare("UPDATE users SET wallet_balance = wallet_balance - 100000 WHERE id = ?")->execute([$sellerId]);
+    $wdStmt = $db->prepare(
+        "INSERT INTO seller_withdrawals (seller_id, amount, bank_name, account_number, account_holder, withdrawal_status)
+         VALUES (?, 100000, 'BCA', '1234567890', 'Budi Santoso', 'PENDING')
+         RETURNING id"
+    );
+    $wdStmt->execute([$sellerId]);
+    $testWdId = (int) $wdStmt->fetchColumn();
+    assertTrue($testWdId > 0, "V2: Pengajuan tarik saldo Seller (seller_withdrawals) tercatat dengan status PENDING");
+
+    $db->prepare("UPDATE seller_withdrawals SET withdrawal_status = 'PAID', transfer_reference = 'BIFAST-TEST-01', processed_by = ?, processed_at = NOW() WHERE id = ?")
+       ->execute([$qcAdminId, $testWdId]);
+    $wdStatus = $db->query("SELECT withdrawal_status FROM seller_withdrawals WHERE id = {$testWdId}")->fetchColumn();
+    assertEquals('PAID', $wdStatus, "V2: Admin menandai pencairan saldo Seller selesai (PAID)");
 
     $bm = getEcoBenchmark($db, 1, 'Clothes', 'Jaket Denim Vintage Levi\'s Test');
     assertEquals(16.2, $bm['co2_saved_kg'], "V2: Benchmark Outerwear & Denim menghemat 16.20 kg CO2");

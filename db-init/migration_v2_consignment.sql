@@ -107,7 +107,15 @@ ALTER TABLE orders
     ADD COLUMN IF NOT EXISTS seller_payout_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
     ADD COLUMN IF NOT EXISTS escrow_status VARCHAR(20) NOT NULL DEFAULT 'HELD'
         CHECK (escrow_status IN ('HELD', 'RELEASED', 'REFUNDED')),
-    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP NULL;
+    ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS payment_unique_code INT NOT NULL DEFAULT 0
+        CHECK (payment_unique_code BETWEEN 0 AND 999),
+    ADD COLUMN IF NOT EXISTS payment_proof VARCHAR(255) NULL,
+    ADD COLUMN IF NOT EXISTS payment_sender_name VARCHAR(100) NULL,
+    ADD COLUMN IF NOT EXISTS payment_submitted_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS payment_verified_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS payment_verified_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS payment_rejection_note TEXT NULL;
 
 ALTER TABLE order_items
     ADD COLUMN IF NOT EXISTS seller_id INT NULL REFERENCES users(id) ON DELETE SET NULL,
@@ -169,6 +177,27 @@ CREATE TABLE IF NOT EXISTS digital_wardrobe (
     acquired_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (owner_id, item_id)
 );
+
+-- 12. Pencairan Dana Seller (Withdraw Wallet ke Rekening Bank / E-Wallet)
+CREATE TABLE IF NOT EXISTS seller_withdrawals (
+    id SERIAL PRIMARY KEY,
+    seller_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    bank_name VARCHAR(60) NOT NULL,
+    account_number VARCHAR(60) NOT NULL,
+    account_holder VARCHAR(100) NOT NULL,
+    withdrawal_status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (withdrawal_status IN ('PENDING', 'PAID', 'REJECTED')),
+    transfer_reference VARCHAR(120) NULL,
+    transfer_proof VARCHAR(255) NULL,
+    admin_notes TEXT NULL,
+    processed_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    processed_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_seller_withdrawals_seller ON seller_withdrawals(seller_id);
+CREATE INDEX IF NOT EXISTS idx_seller_withdrawals_status ON seller_withdrawals(withdrawal_status);
 
 -- ============================================================================
 -- BAGIAN C: SEED DATA AWAL (ECO-PACKAGING & ECO-IMPACT BENCHMARKS)

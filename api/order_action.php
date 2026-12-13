@@ -279,7 +279,90 @@ try {
         exit;
     }
 
-    // ── ACTION 2: ADMIN QC ADVANCES FULFILLMENT STATUS ──────
+    // ── ACTION 2: ADMIN VERIFIES BUYER QRIS PAYMENT PROOF ───
+    if ($action === 'verify_payment') {
+        $admin    = requireAdminQc($db, true);
+        $decision = trim((string) ($body['decision'] ?? ''));
+        $reason   = trim((string) ($body['reason'] ?? ''));
+
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Keputusan verifikasi harus approve atau reject.']);
+            exit;
+        }
+        if ($decision === 'reject' && mb_strlen($reason) < 5) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Alasan penolakan bukti pembayaran minimal 5 karakter.']);
+            exit;
+        }
+
+        $db->beginTransaction();
+        $stmt = $db->prepare('SELECT id, status, payment_proof, total FROM orders WHERE id = ? FOR UPDATE');
+        $stmt->execute([$orderId]);
+        $order = $stmt->fetch();
+
+        if (!$order) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Pesanan tidak ditemukan.']);
+            exit;
+        }
+
+        if ($order['status'] !== 'Pending Payment') {
+            $db->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Pesanan ini tidak berada dalam status menunggu verifikasi pembayaran.']);
+            exit;
+        }
+
+        if (empty($order['payment_proof'])) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Pembeli belum mengunggah bukti pembayaran QRIS.']);
+            exit;
+        }
+
+        $orderPad = str_pad((string) $orderId, 6, '0', STR_PAD_LEFT);
+
+        if ($decision === 'approve') {
+            $db->prepare(
+                "UPDATE orders
+                 SET status                 = 'Paid',
+                     payment_verified_by    = ?,
+                     payment_verified_at    = NOW(),
+                     payment_rejection_note = NULL
+                 WHERE id = ?"
+            )->execute([(int) $admin['id'], $orderId]);
+            $db->commit();
+
+            echo json_encode([
+                'success'      => true,
+                'message'      => "Pembayaran Pesanan #{$orderPad} terverifikasi (Paid)! Pesanan siap dikemas.",
+                'order_status' => 'Paid',
+            ]);
+            exit;
+        }
+
+        // Reject proof: keep status Pending Payment, clear proof, store rejection note
+        $db->prepare(
+            'UPDATE orders
+             SET payment_proof          = NULL,
+                 payment_verified_by    = NULL,
+                 payment_verified_at    = NULL,
+                 payment_rejection_note = ?
+             WHERE id = ?'
+        )->execute([$reason, $orderId]);
+        $db->commit();
+
+        echo json_encode([
+            'success'      => true,
+            'message'      => "Bukti pembayaran Pesanan #{$orderPad} ditolak. Pembeli diminta mengunggah ulang bukti yang valid.",
+            'order_status' => 'Pending Payment',
+        ]);
+        exit;
+    }
+
+    // ── ACTION 3: ADMIN QC ADVANCES FULFILLMENT STATUS ──────
     if ($action === 'advance_status') {
         requireAdminQc($db, true);
         $nextStatus = trim((string) ($body['next_status'] ?? ''));
