@@ -11,12 +11,13 @@
 
 require_once __DIR__ . '/v2_helpers.php';
 
-// Count cart, wishlist, QC queue badges & current user role (only when user is logged in)
-$cartCount     = 0;
-$wishlistCount = 0;
-$qcQueueCount  = 0;
-$currentUser   = null;
-$isAdminQc     = false;
+// Count cart, wishlist, QC queue, Admin order queue & current user role
+$cartCount         = 0;
+$wishlistCount     = 0;
+$qcQueueCount      = 0;
+$pendingOrderCount = 0;
+$currentUser       = null;
+$isAdminQc         = false;
 
 if (isset($_SESSION['user_id'])) {
     try {
@@ -36,6 +37,9 @@ if (isset($_SESSION['user_id'])) {
         if ($isAdminQc) {
             $qcQueueCount = (int) $db->query(
                 "SELECT COUNT(*) FROM items WHERE consignment_status IN ('PENDING_INBOUND', 'IN_QC')"
+            )->fetchColumn();
+            $pendingOrderCount = (int) $db->query(
+                "SELECT COUNT(*) FROM orders WHERE status IN ('Paid', 'Packed')"
             )->fetchColumn();
         }
     } catch (PDOException $e) {
@@ -103,6 +107,14 @@ if (isset($_SESSION['user_id'])) {
                     <?php endif; ?>
                     <span class="nav-label">QC Hub</span>
                 </a>
+                <!-- Admin Order Fulfillment Hub -->
+                <a href="/admin_orders.php" class="nav-icon-link nav-qc-link" title="Kelola Pesanan Masuk">
+                    <i class="bi bi-truck"></i>
+                    <?php if ($pendingOrderCount > 0): ?>
+                        <span class="badge"><?= $pendingOrderCount ?></span>
+                    <?php endif; ?>
+                    <span class="nav-label">Order Hub</span>
+                </a>
                 <?php endif; ?>
 
                 <!-- Sell / Consign button -->
@@ -165,6 +177,7 @@ if (isset($_SESSION['user_id'])) {
         <?php if (isset($_SESSION['user_id'])): ?>
             <?php if ($isAdminQc): ?>
                 <a href="/qc_dashboard.php"><i class="bi bi-shield-check"></i> QC Warehouse Hub <?= $qcQueueCount > 0 ? "($qcQueueCount)" : '' ?></a>
+                <a href="/admin_orders.php"><i class="bi bi-truck"></i> Admin Order Hub <?= $pendingOrderCount > 0 ? "($pendingOrderCount)" : '' ?></a>
             <?php endif; ?>
             <a href="/sell.php"><i class="bi bi-plus-circle"></i> Titip Jual (Consignment)</a>
             <a href="/wardrobe.php"><i class="bi bi-recycle"></i> Digital Wardrobe &amp; Eco-Impact</a>

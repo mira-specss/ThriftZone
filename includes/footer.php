@@ -32,6 +32,7 @@
                     <li><a href="/sell.php">Titip Jual (Consignment)</a></li>
                     <?php if (!empty($isAdminQc)): ?>
                         <li><a href="/qc_dashboard.php">Dashboard Admin QC</a></li>
+                        <li><a href="/admin_orders.php">Kelola Pesanan (Order Hub)</a></li>
                     <?php endif; ?>
                     <li><a href="/logout.php">Keluar</a></li>
                 <?php else: ?>

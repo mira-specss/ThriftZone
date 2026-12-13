@@ -60,12 +60,6 @@ include __DIR__ . '/includes/header.php';
             <div class="alert alert-error"><i class="bi bi-x-circle"></i> <?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
 
-        <!-- Demo credentials hint -->
-        <div class="alert alert-info" style="font-size:12px;flex-direction:column;align-items:flex-start;gap:4px;">
-            <div><i class="bi bi-info-circle"></i> Member: <strong>budi@example.com</strong> / <strong>password123</strong></div>
-            <div><i class="bi bi-shield-check"></i> Admin QC: <strong>qc@thriftzone.id</strong> / <strong>password123</strong></div>
-        </div>
-
         <form method="POST" action="">
 
             <div class="form-group">

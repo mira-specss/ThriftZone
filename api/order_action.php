@@ -301,19 +301,35 @@ try {
             exit;
         }
 
+        if ($order['status'] === 'Paid' && $nextStatus !== 'Packed') {
+            $db->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Pesanan berstatus Paid harus dikemas (Packed) terlebih dahulu sebelum dikirim.']);
+            exit;
+        }
+        if ($order['status'] === 'Packed' && $nextStatus !== 'Shipped') {
+            $db->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Pesanan sudah dikemas; langkah berikutnya adalah Shipped.']);
+            exit;
+        }
         if (!in_array($order['status'], ['Paid', 'Packed'], true)) {
             $db->rollBack();
             http_response_code(409);
-            echo json_encode(['success' => false, 'message' => 'Status pesanan tidak dapat diperbarui.']);
+            echo json_encode(['success' => false, 'message' => 'Status pesanan tidak dapat diperbarui dari ' . $order['status'] . '.']);
             exit;
         }
 
         $db->prepare('UPDATE orders SET status = ? WHERE id = ?')->execute([$nextStatus, $orderId]);
         $db->commit();
 
+        $msg = $nextStatus === 'Packed'
+            ? "Pesanan #" . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT) . " selesai dikemas dengan Reused Box + Stiker ThriftZone."
+            : "Pesanan #" . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT) . " berhasil dikirim ke pembeli (Shipped).";
+
         echo json_encode([
             'success'      => true,
-            'message'      => "Status pesanan diperbarui menjadi {$nextStatus}.",
+            'message'      => $msg,
             'order_status' => $nextStatus,
         ]);
         exit;

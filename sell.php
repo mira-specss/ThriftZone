@@ -159,16 +159,29 @@ $myConsignments = [];
 if ($db instanceof PDO) {
     try {
         $stmt = $db->prepare(
-            'SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count,
+            "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count,
                     i.consignment_status, i.is_sold, i.created_at,
                     ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift, ci.warehouse_notes,
-                    g.assigned_grade, g.total_score
+                    g.assigned_grade, g.total_score,
+                    ord.order_id, ord.order_status, ord.escrow_status,
+                    ord.seller_net_amount, ord.payout_status
              FROM items i
              LEFT JOIN consignment_inbounds ci ON ci.item_id = i.id
              LEFT JOIN item_qc_gradings g ON g.item_id = i.id
+             LEFT JOIN LATERAL (
+                 SELECT o.id AS order_id, o.status AS order_status, o.escrow_status,
+                        oi.seller_net_amount, pl.payout_status
+                 FROM order_items oi
+                 JOIN orders o ON o.id = oi.order_id
+                 LEFT JOIN payout_ledger pl ON pl.order_item_id = oi.id
+                 WHERE oi.item_id = i.id
+                   AND o.status <> 'Cancelled'
+                 ORDER BY oi.id DESC
+                 LIMIT 1
+             ) ord ON TRUE
              WHERE i.user_id = ?
              ORDER BY i.created_at DESC
-             LIMIT 25'
+             LIMIT 25"
         );
         $stmt->execute([$userId]);
         $myConsignments = $stmt->fetchAll();
@@ -441,6 +454,7 @@ include __DIR__ . '/includes/header.php';
                             <th>Kurir &amp; Resi Inbound</th>
                             <th>Status Consignment</th>
                             <th>Hasil QC</th>
+                            <th>Penjualan &amp; Escrow</th>
                             <th>Harga</th>
                         </tr>
                     </thead>
@@ -505,6 +519,37 @@ include __DIR__ . '/includes/header.php';
                                     </div>
                                 <?php else: ?>
                                     <span class="text-muted" style="font-size:12px;">Belum dinilai</span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="font-size:12px;">
+                                <?php if (!empty($row['order_id'])): ?>
+                                    <?php
+                                        $ordLabel = match ($row['order_status']) {
+                                            'Pending Payment' => 'Menunggu Bayar Buyer',
+                                            'Paid'            => 'Dibayar · Siap Dikemas Gudang',
+                                            'Packed'          => 'Dikemas (Reused Box + Stiker)',
+                                            'Shipped'         => 'Dikirim ke Buyer',
+                                            'Delivered'       => 'Selesai Diterima Buyer',
+                                            default           => $row['order_status'],
+                                        };
+                                        $netAmt = (float) ($row['seller_net_amount'] ?? ($row['price'] * 0.8));
+                                        $isSettled = (($row['payout_status'] ?? '') === 'SETTLED' || ($row['escrow_status'] ?? '') === 'RELEASED');
+                                    ?>
+                                    <div style="font-weight:600;color:var(--color-navy);">
+                                        Order #<?= str_pad((string) $row['order_id'], 6, '0', STR_PAD_LEFT) ?>
+                                    </div>
+                                    <div style="color:var(--color-gray);margin-bottom:3px;"><?= htmlspecialchars($ordLabel) ?></div>
+                                    <?php if ($isSettled): ?>
+                                        <a href="/wardrobe.php" class="order-status status-delivered" style="font-size:10px;padding:2px 8px;text-decoration:none;">
+                                            Cair ke Wallet: +Rp<?= number_format($netAmt, 0, ',', '.') ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="order-status status-pending" style="font-size:10px;padding:2px 8px;">
+                                            Escrow Ditahan: Rp<?= number_format($netAmt, 0, ',', '.') ?>
+                                        </span>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <span class="text-muted">Belum terjual</span>
                                 <?php endif; ?>
                             </td>
                             <td class="fw-bold" style="color:var(--color-teal);white-space:nowrap;">

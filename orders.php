@@ -171,6 +171,19 @@ include __DIR__ . '/includes/header.php';
                                 Estimasi tiba: <strong><?= date('d M Y', strtotime($order['eta'])) ?></strong>
                             </div>
                         <?php endif; ?>
+                        <?php
+                            $fulfillmentHint = match ($order['status']) {
+                                'Paid'    => 'Pembayaran diterima — sedang antre dikemas di Gudang QC ThriftZone.',
+                                'Packed'  => 'Sudah dikemas dengan Reused Box + Stiker ThriftZone, siap diserahkan ke kurir.',
+                                'Shipped' => 'Paket sedang dalam pengiriman ke alamatmu. Klik "Pesanan Selesai" setelah barang diterima.',
+                                default   => '',
+                            };
+                        ?>
+                        <?php if ($fulfillmentHint !== ''): ?>
+                            <div style="font-size:12px;color:var(--color-navy);margin-top:2px;">
+                                <i class="bi bi-truck" style="color:var(--color-teal)"></i> <?= htmlspecialchars($fulfillmentHint) ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <div style="text-align:right;">

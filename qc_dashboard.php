@@ -138,6 +138,22 @@ include __DIR__ . '/includes/header.php';
 <main>
 <div class="container page-wrap">
 
+    <!-- Admin Hub Mode Switcher -->
+    <div class="admin-hub-switcher mb-3">
+        <a href="/qc_dashboard.php" class="admin-hub-pill active">
+            <i class="bi bi-shield-check"></i> QC Inbound &amp; Grading
+            <?php if (($kpi['PENDING_INBOUND'] + $kpi['IN_QC']) > 0): ?>
+                <span class="hub-count"><?= $kpi['PENDING_INBOUND'] + $kpi['IN_QC'] ?></span>
+            <?php endif; ?>
+        </a>
+        <a href="/admin_orders.php" class="admin-hub-pill">
+            <i class="bi bi-truck"></i> Kelola Pesanan &amp; Pengiriman
+            <?php if (!empty($pendingOrderCount)): ?>
+                <span class="hub-count"><?= (int) $pendingOrderCount ?></span>
+            <?php endif; ?>
+        </a>
+    </div>
+
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
         <div>
             <h1 class="section-title mb-0" style="margin-bottom:4px;">
