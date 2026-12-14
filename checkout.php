@@ -3,7 +3,7 @@
  * checkout.php – V2 Order checkout with Automatic Reused Packaging & Escrow Split Payout.
  * - Automatically assigns ThriftZone's reused inbound box/packaging + ThriftZone sticker seal (Rp0)
  * - Decrements reused packaging stock_qty atomically when stock > 0
- * - Computes 20% platform commission & 80% seller net payout
+ * - Computes tiered platform commission per item (18% / 13% / 9%) & seller net payout (82% / 87% / 91%)
  * - Inserts orders (escrow_status = 'HELD'), order_items, and payout_ledger ('ESCROW_HELD')
  */
 
@@ -152,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
 
-                // 3. Calculate subtotal, 20% platform commission, 80% seller payout & grand total
+                // 3. Calculate subtotal, tiered platform commission per item (18% / 13% / 9%), seller payout & grand total
                 $calcSubtotal          = 0;
                 $calcPlatformFeeTotal  = 0.0;
                 $calcSellerPayoutTotal = 0.0;
@@ -160,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 foreach ($lockedItems as $ci) {
                     $itemPrice = (int) $ci['price'];
-                    $split     = calculateCommissionSplit($itemPrice, TZ_COMMISSION_RATE);
+                    $split     = calculateCommissionSplit($itemPrice);
 
                     $calcSubtotal          += $itemPrice;
                     $calcPlatformFeeTotal  += $split['commission_amount'];
@@ -373,12 +373,12 @@ include __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Escrow Info -->
+            <!-- Escrow & Functional Warranty Info -->
             <div class="alert alert-info" style="font-size:12px;">
                 <i class="bi bi-shield-lock-fill"></i>
                 <div>
-                    <strong>Perlindungan Escrow ThriftZone:</strong> Pembayaran ditahan aman di rekening bersama (<code>ESCROW_HELD</code>).
-                    Dana Seller (80%) dan komisi layanan QC &amp; platform (20%) baru dicairkan otomatis setelah Anda menekan <strong>Pesanan Selesai</strong>.
+                    <strong>Perlindungan Escrow &amp; Garansi Uji Fungsi 2&times;24 Jam:</strong> Pembayaran ditahan aman di rekening bersama (<code>ESCROW_HELD</code>).
+                    Setelah barang dikirim, Anda memiliki <strong>Garansi Uji Fungsi 2&times;24 jam</strong> untuk mengecek kondisi barang atau mengajukan komplain/retur. Dana bersih Seller (<strong>82%–91%</strong> sesuai tier harga) dan komisi layanan QC &amp; platform (<strong>9%–18%</strong>) baru dicairkan otomatis setelah Anda menekan <strong>Pesanan Selesai</strong>.
                 </div>
             </div>
 

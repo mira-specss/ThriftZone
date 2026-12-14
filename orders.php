@@ -21,12 +21,15 @@ $userId    = (int) $_SESSION['user_id'];
 try {
     $db = getDB();
 
-    // Load orders with eco-packaging & payment verification metadata (newest first)
+    // Load orders with eco-packaging, payment verification, warranty & dispute metadata (newest first)
     $stmt = $db->prepare(
         'SELECT o.id, o.fullname, o.address, o.phone, o.subtotal, o.shipping,
                 o.packaging_cost, o.platform_fee_total, o.seller_payout_total,
                 o.escrow_status, o.payment_unique_code, o.payment_proof,
                 o.payment_submitted_at, o.payment_rejection_note,
+                o.shipped_at, o.warranty_expires_at,
+                o.dispute_status, o.dispute_reason, o.dispute_proof,
+                o.dispute_opened_at, o.dispute_resolved_at, o.dispute_resolution_note,
                 o.total, o.status, o.created_at, o.eta, o.completed_at,
                 pm.name AS packaging_name
          FROM orders o
@@ -94,13 +97,18 @@ include __DIR__ . '/includes/header.php';
                 $orderItems  = $orderItemsStmt->fetchAll();
                 $css         = $statusClass[$order['status']] ?? 'status-pending';
                 $escInfo     = $escrowMeta[$order['escrow_status'] ?? 'HELD'] ?? $escrowMeta['HELD'];
-                $cancelled   = ($order['status'] === 'Cancelled');
-                $isVerifying = ($order['status'] === 'Pending Payment' && !empty($order['payment_proof']));
+                $cancelled       = ($order['status'] === 'Cancelled');
+                $disputeStatus   = $order['dispute_status'] ?? 'NONE';
+                $disputeMeta     = getDisputeStatusMeta($disputeStatus);
+                $isDisputeOpen   = ($disputeStatus === 'OPEN');
+                $isVerifying     = ($order['status'] === 'Pending Payment' && !empty($order['payment_proof']));
                 $isRejectedProof = ($order['status'] === 'Pending Payment' && empty($order['payment_proof']) && !empty($order['payment_rejection_note']));
-                $canComplete = in_array($order['status'], ['Paid', 'Packed', 'Shipped'], true)
-                               && (($order['escrow_status'] ?? 'HELD') === 'HELD');
-                $isCompleted = ($order['status'] === 'Delivered' && ($order['escrow_status'] ?? '') === 'RELEASED');
-                $displayStatus = $isCompleted
+                $canComplete     = in_array($order['status'], ['Paid', 'Packed', 'Shipped'], true)
+                                   && (($order['escrow_status'] ?? 'HELD') === 'HELD')
+                                   && !$isDisputeOpen;
+                $canOpenDispute  = ($order['status'] === 'Shipped' && $disputeStatus === 'NONE');
+                $isCompleted     = ($order['status'] === 'Delivered' && ($order['escrow_status'] ?? '') === 'RELEASED');
+                $displayStatus   = $isCompleted
                     ? 'Selesai (Delivered)'
                     : ($isVerifying ? 'Menunggu Verifikasi Pembayaran' : $order['status']);
                 $displayCss = $isVerifying ? 'status-packed' : $css;
@@ -120,6 +128,11 @@ include __DIR__ . '/includes/header.php';
                         </div>
                     </div>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <?php if ($disputeStatus !== 'NONE'): ?>
+                            <span class="order-status <?= $disputeMeta['class'] ?>" style="font-size:11px;">
+                                <i class="bi bi-exclamation-diamond-fill"></i> <?= htmlspecialchars($disputeMeta['label']) ?>
+                            </span>
+                        <?php endif; ?>
                         <span class="order-status <?= $escInfo['class'] ?>" style="font-size:11px;">
                             <i class="bi bi-shield-lock"></i> <?= htmlspecialchars($escInfo['label']) ?>
                         </span>
@@ -195,6 +208,46 @@ include __DIR__ . '/includes/header.php';
                                 <?= htmlspecialchars($fulfillmentHint) ?>
                             </div>
                         <?php endif; ?>
+                        <?php if ($order['status'] === 'Shipped'): ?>
+                            <div class="warranty-banner">
+                                <i class="bi bi-shield-check"></i>
+                                <div>
+                                    <strong>Garansi Uji Fungsi 2&times;24 Jam:</strong>
+                                    <?php if (!empty($order['warranty_expires_at'])): ?>
+                                        Berlaku hingga <strong><?= date('d M Y, H:i', strtotime($order['warranty_expires_at'])) ?></strong>.
+                                    <?php else: ?>
+                                        Periksa kondisi &amp; fungsi barang dalam 48 jam setelah pengiriman.
+                                    <?php endif; ?>
+                                    Jika barang tidak sesuai QC atau bermasalah, ajukan komplain/retur sebelum menekan <em>Pesanan Selesai</em>.
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($disputeStatus !== 'NONE'): ?>
+                            <div class="dispute-info-box <?= $disputeStatus === 'RESOLVED_RELEASE' ? 'dispute-resolved-release' : 'dispute-open-box' ?>">
+                                <div style="font-weight:700;font-size:12px;margin-bottom:4px;">
+                                    <i class="bi bi-exclamation-octagon-fill"></i>
+                                    <?= htmlspecialchars($disputeMeta['label']) ?>
+                                    <?php if (!empty($order['dispute_opened_at'])): ?>
+                                        <span style="font-weight:400;opacity:.8;">&bull; Diajukan <?= date('d M Y, H:i', strtotime($order['dispute_opened_at'])) ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (!empty($order['dispute_reason'])): ?>
+                                    <div style="font-size:12px;">Alasan Pembeli: <?= htmlspecialchars($order['dispute_reason']) ?></div>
+                                <?php endif; ?>
+                                <?php if (!empty($order['dispute_proof'])): ?>
+                                    <div style="font-size:12px;margin-top:3px;">
+                                        <a href="/<?= htmlspecialchars($order['dispute_proof']) ?>" target="_blank" style="font-weight:600;">
+                                            <i class="bi bi-image"></i> Lihat Foto Bukti Komplain &rarr;
+                                        </a>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if (!empty($order['dispute_resolution_note'])): ?>
+                                    <div style="font-size:12px;margin-top:5px;padding-top:5px;border-top:1px solid rgba(0,0,0,.08);">
+                                        <strong>Keputusan Admin QC:</strong> <?= htmlspecialchars($order['dispute_resolution_note']) ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
 
                     <div style="text-align:right;">
@@ -223,8 +276,21 @@ include __DIR__ . '/includes/header.php';
                                     <?= $isVerifying ? 'Lihat Bukti Bayar' : ($isRejectedProof ? 'Upload Ulang Bukti' : 'Bayar & Upload Bukti') ?>
                                 </a>
                             </div>
+                        <?php elseif ($isDisputeOpen): ?>
+                            <div style="margin-top:8px;">
+                                <span class="order-status status-cancelled" style="font-size:11px;padding:5px 12px;">
+                                    <i class="bi bi-hourglass-split"></i> Komplain Ditinjau Admin QC (Escrow Ditahan)
+                                </span>
+                            </div>
                         <?php elseif ($canComplete): ?>
                             <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;">
+                                <?php if ($canOpenDispute): ?>
+                                    <button type="button" class="btn btn-cancel btn-sm open-dispute-btn"
+                                            data-order-id="<?= $order['id'] ?>"
+                                            data-order-label="#<?= str_pad((string) $order['id'], 6, '0', STR_PAD_LEFT) ?>">
+                                        <i class="bi bi-exclamation-octagon"></i> Ajukan Komplain / Retur
+                                    </button>
+                                <?php endif; ?>
                                 <button type="button" class="btn btn-primary btn-sm complete-order-btn"
                                         data-order-id="<?= $order['id'] ?>">
                                     <i class="bi bi-check2-circle"></i> Pesanan Selesai
@@ -245,5 +311,169 @@ include __DIR__ . '/includes/header.php';
 
 </div>
 </main>
+
+<!-- Modal Ajukan Komplain / Retur (Garansi Uji Fungsi 2x24 Jam) -->
+<div class="tz-modal-backdrop" id="disputeModal" hidden>
+    <div class="tz-modal" role="dialog" aria-modal="true" aria-labelledby="disputeModalTitle">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 id="disputeModalTitle" style="font-size:18px;font-weight:700;">
+                <i class="bi bi-exclamation-octagon-fill" style="color:var(--color-danger)"></i>
+                Ajukan Komplain / Retur
+            </h3>
+            <button type="button" class="filter-close" id="closeDisputeModal" aria-label="Tutup">&times;</button>
+        </div>
+
+        <div class="alert alert-warning" style="font-size:12px;margin-bottom:14px;">
+            <i class="bi bi-shield-lock-fill"></i>
+            <div>
+                Pesanan <strong id="disputeOrderLabel"></strong> sedang dilindungi <strong>Garansi Uji Fungsi 2&times;24 Jam</strong>.
+                Selama komplain ditinjau Admin QC, dana Escrow tetap aman ditahan (<code>HELD</code>).
+            </div>
+        </div>
+
+        <form id="disputeForm" enctype="multipart/form-data">
+            <input type="hidden" id="disputeOrderId" value="">
+
+            <div class="form-group">
+                <label class="form-label" for="disputeReason">
+                    Jelaskan Kendala / Ketidaksesuaian Barang <span style="color:var(--color-danger)">*</span>
+                </label>
+                <textarea
+                    id="disputeReason"
+                    class="form-control"
+                    rows="4"
+                    minlength="10"
+                    maxlength="1000"
+                    placeholder="Contoh: Barang elektronik tidak menyala saat dites, atau ditemukan cacat fisik yang tidak tercatat pada laporan Defect Pinpointing QC…"
+                    required
+                ></textarea>
+                <small class="text-muted" style="font-size:11px;">Minimal 10 karakter.</small>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" for="disputeProofInput">
+                    Foto Bukti Kondisi / Kendala <span style="font-size:11px;color:var(--color-gray);">(Disarankan · JPG/PNG/WEBP, maks 10 MB)</span>
+                </label>
+                <input
+                    type="file"
+                    id="disputeProofInput"
+                    class="form-control"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif"
+                >
+                <img id="disputeProofPreview" src="" alt="Preview bukti komplain" class="photo-preview">
+            </div>
+
+            <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="cancelDisputeBtn">Batal</button>
+                <button type="submit" class="btn btn-danger btn-sm" id="submitDisputeBtn">
+                    <i class="bi bi-send-exclamation"></i> Kirim Pengajuan Komplain
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    const modal      = document.getElementById('disputeModal');
+    const closeBtn   = document.getElementById('closeDisputeModal');
+    const cancelBtn  = document.getElementById('cancelDisputeBtn');
+    const form       = document.getElementById('disputeForm');
+    const orderIdEl  = document.getElementById('disputeOrderId');
+    const labelEl    = document.getElementById('disputeOrderLabel');
+    const reasonEl   = document.getElementById('disputeReason');
+    const proofInput = document.getElementById('disputeProofInput');
+    const previewImg = document.getElementById('disputeProofPreview');
+    const submitBtn  = document.getElementById('submitDisputeBtn');
+
+    if (!modal || !form) return;
+
+    function closeModal() {
+        modal.hidden = true;
+        document.body.classList.remove('no-scroll');
+    }
+
+    document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.open-dispute-btn');
+        if (!btn) return;
+        orderIdEl.value      = btn.dataset.orderId || '';
+        labelEl.textContent  = btn.dataset.orderLabel || '';
+        reasonEl.value       = '';
+        if (proofInput) proofInput.value = '';
+        if (previewImg) {
+            previewImg.src = '';
+            previewImg.style.display = 'none';
+        }
+        modal.hidden = false;
+        document.body.classList.add('no-scroll');
+    });
+
+    if (proofInput && previewImg) {
+        proofInput.addEventListener('change', function () {
+            const f = this.files && this.files[0];
+            if (!f) {
+                previewImg.style.display = 'none';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = ev => {
+                previewImg.src = ev.target.result;
+                previewImg.style.display = 'block';
+            };
+            reader.readAsDataURL(f);
+        });
+    }
+
+    closeBtn?.addEventListener('click', closeModal);
+    cancelBtn?.addEventListener('click', closeModal);
+    modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const reason = reasonEl.value.trim();
+        if (reason.length < 10) {
+            showToast('Jelaskan alasan komplain minimal 10 karakter.', 'error');
+            return;
+        }
+
+        submitBtn.disabled = true;
+        const prevHtml = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengirim…';
+
+        try {
+            const fd = new FormData();
+            fd.append('action', 'open_dispute');
+            fd.append('order_id', orderIdEl.value);
+            fd.append('dispute_reason', reason);
+
+            if (proofInput?.files?.[0]) {
+                const optRes = typeof window.optimizeImageFile === 'function'
+                    ? await window.optimizeImageFile(proofInput.files[0])
+                    : { file: proofInput.files[0] };
+                fd.append('dispute_proof', optRes.file);
+            }
+
+            const res = await fetch('/api/order_action.php', {
+                method: 'POST',
+                body: fd
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message);
+                closeModal();
+                setTimeout(() => window.location.reload(), 900);
+            } else {
+                showToast(data.message || 'Gagal mengajukan komplain.', 'error');
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = prevHtml;
+            }
+        } catch {
+            showToast('Koneksi error saat mengajukan komplain.', 'error');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = prevHtml;
+        }
+    });
+})();
+</script>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

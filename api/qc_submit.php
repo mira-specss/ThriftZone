@@ -8,10 +8,12 @@
  *      -> Marks inbound package RECEIVED_AT_HUB and item IN_QC.
  *   2) { action: 'approve', item_id, color_score, stitching_score, stain_score,
  *        tag_completeness_score, actual_width_cm, actual_length_cm, qc_summary?,
- *        defect_pins?: [{ coord_x, coord_y, defect_type, severity, description }] }
- *      -> Saves Official Condition Grading + Defect Pins, publishes item (LISTED).
- *   3) { action: 'reject', item_id, warehouse_notes }
- *      -> Rejects item (REJECTED) and marks inbound RETURNED.
+ *        checked_tests?: string[], defect_pins?: [{ coord_x, coord_y, defect_type, severity, description }] }
+ *      -> Saves Official Condition Grading (including Electronics pre-flight checklist summary)
+ *         + Defect Pins, publishes item (LISTED).
+ *   3) { action: 'reject', item_id, rejection_reason_code, warehouse_notes }
+ *      -> Validates structured rejection_reason_code, rejects item (REJECTED),
+ *         and marks inbound RETURNED.
  */
 
 session_start();
@@ -103,7 +105,7 @@ try {
     $db->beginTransaction();
 
     // Lock the item row
-    $stmt = $db->prepare('SELECT id, title, consignment_status, is_sold FROM items WHERE id = ? FOR UPDATE');
+    $stmt = $db->prepare('SELECT id, category_id, title, consignment_status, is_sold FROM items WHERE id = ? FOR UPDATE');
     $stmt->execute([$itemId]);
     $item = $stmt->fetch();
 
@@ -182,6 +184,9 @@ try {
             ? null
             : filter_var($rawLength, FILTER_VALIDATE_FLOAT);
         $qcSummary      = trim((string) ($body['qc_summary'] ?? ''));
+        $rawChecked     = is_array($body['checked_tests'] ?? null) ? $body['checked_tests'] : [];
+        $checkedTests   = array_values(array_filter(array_map(fn($v) => trim((string) $v), $rawChecked), fn($v) => $v !== ''));
+        $qcSummary      = buildQcSummaryWithChecklist((int) $item['category_id'], $qcSummary, $checkedTests);
         $rawPins        = is_array($body['defect_pins'] ?? null) ? $body['defect_pins'] : [];
 
         foreach (
@@ -346,11 +351,20 @@ try {
 
     // ── ACTION 3: REJECT ITEM ───────────────────────────────
     if ($action === 'reject') {
+        $reasonCode   = strtoupper(trim((string) ($body['rejection_reason_code'] ?? '')));
+        $validReasons = getRejectionReasons();
+        if ($reasonCode === '' || !array_key_exists($reasonCode, $validReasons)) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Pilih kode alasan penolakan QC yang valid terlebih dahulu.']);
+            exit;
+        }
+
         $notes = trim((string) ($body['warehouse_notes'] ?? ''));
         if (mb_strlen($notes) < 5) {
             $db->rollBack();
             http_response_code(422);
-            echo json_encode(['success' => false, 'message' => 'Alasan penolakan QC minimal 5 karakter.']);
+            echo json_encode(['success' => false, 'message' => 'Catatan detail penolakan QC minimal 5 karakter.']);
             exit;
         }
 
@@ -359,11 +373,12 @@ try {
 
         $db->prepare(
             "UPDATE consignment_inbounds
-             SET inbound_status = 'RETURNED',
-                 received_at = COALESCE(received_at, NOW()),
-                 warehouse_notes = ?
+             SET inbound_status        = 'RETURNED',
+                 received_at           = COALESCE(received_at, NOW()),
+                 rejection_reason_code = ?,
+                 warehouse_notes       = ?
              WHERE item_id = ?"
-        )->execute([$notes, $itemId]);
+        )->execute([$reasonCode, $notes, $itemId]);
 
         // Revert digital_wardrobe back to OWNED if a Re-Thrift submission was rejected
         $db->prepare(
@@ -375,9 +390,10 @@ try {
 
         $db->commit();
         echo json_encode([
-            'success'            => true,
-            'message'            => 'Barang ditolak QC dan status inbound ditandai untuk dikembalikan ke Seller.',
-            'consignment_status' => 'REJECTED',
+            'success'               => true,
+            'message'               => 'Barang ditolak QC (' . $validReasons[$reasonCode] . ') dan status inbound ditandai untuk dikembalikan ke Seller.',
+            'consignment_status'    => 'REJECTED',
+            'rejection_reason_code' => $reasonCode,
         ]);
         exit;
     }

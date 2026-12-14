@@ -26,11 +26,17 @@ try {
 
 $pageTitle = 'QC Warehouse Hub';
 
-// Active queue filter tab
+// Active queue filter tab & QC Lane filter (all | fast | special)
 $tab = $_GET['tab'] ?? 'queue';
 $validTabs = ['queue', 'pending', 'in_qc', 'listed', 'rejected'];
 if (!in_array($tab, $validTabs, true)) {
     $tab = 'queue';
+}
+
+$lane = $_GET['lane'] ?? 'all';
+$validLanes = ['all', 'fast', 'special'];
+if (!in_array($lane, $validLanes, true)) {
+    $lane = 'all';
 }
 
 // KPI counts across consignment_status
@@ -49,8 +55,8 @@ try {
     }
 } catch (PDOException $e) {}
 
-// Load items for current tab
-$whereClause = match ($tab) {
+// Load items for current status tab & lane
+$statusClause = match ($tab) {
     'pending'  => "i.consignment_status = 'PENDING_INBOUND'",
     'in_qc'    => "i.consignment_status = 'IN_QC'",
     'listed'   => "i.consignment_status = 'LISTED'",
@@ -58,13 +64,39 @@ $whereClause = match ($tab) {
     default    => "i.consignment_status IN ('PENDING_INBOUND', 'IN_QC')",
 };
 
+$fastIdsSql    = implode(',', getQcLaneCategoryIds('fast'));
+$specialIdsSql = implode(',', getQcLaneCategoryIds('special'));
+
+$laneCounts = ['all' => 0, 'fast' => 0, 'special' => 0];
+try {
+    $lcRow = $db->query(
+        "SELECT
+            COUNT(*) AS all_cnt,
+            COUNT(*) FILTER (WHERE i.category_id IN ({$fastIdsSql})) AS fast_cnt,
+            COUNT(*) FILTER (WHERE i.category_id IN ({$specialIdsSql})) AS special_cnt
+         FROM items i
+         WHERE {$statusClause}"
+    )->fetch();
+    $laneCounts['all']     = (int) ($lcRow['all_cnt'] ?? 0);
+    $laneCounts['fast']    = (int) ($lcRow['fast_cnt'] ?? 0);
+    $laneCounts['special'] = (int) ($lcRow['special_cnt'] ?? 0);
+} catch (PDOException $e) {}
+
+$laneClause = match ($lane) {
+    'fast'    => " AND i.category_id IN ({$fastIdsSql})",
+    'special' => " AND i.category_id IN ({$specialIdsSql})",
+    default   => '',
+};
+
+$whereClause = $statusClause . $laneClause;
+
 $queueStmt = $db->query(
     "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count, i.size, i.target,
             i.\"condition\", i.description, i.consignment_status, i.is_sold, i.created_at,
             i.category_id, c.name AS category_name, i.subtype,
             u.name AS seller_name, u.email AS seller_email,
             ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
-            ci.received_at, ci.warehouse_notes,
+            ci.received_at, ci.warehouse_notes, ci.rejection_reason_code,
             g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
             g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm, g.qc_summary
      FROM items i
@@ -84,8 +116,8 @@ $queueStmt = $db->query(
 );
 $queueItems = $queueStmt->fetchAll();
 
-// Determine selected item to inspect
-$inspectId    = isset($_GET['inspect']) ? (int) $_GET['inspect'] : 0;
+// Determine selected item to inspect (supports ?inspect= and legacy ?item_id=)
+$inspectId    = isset($_GET['inspect']) ? (int) $_GET['inspect'] : (isset($_GET['item_id']) ? (int) $_GET['item_id'] : 0);
 $selectedItem = null;
 
 if ($inspectId > 0) {
@@ -103,7 +135,7 @@ if ($inspectId > 0) {
                     i.category_id, c.name AS category_name, i.subtype,
                     u.name AS seller_name, u.email AS seller_email,
                     ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
-                    ci.received_at, ci.warehouse_notes,
+                    ci.received_at, ci.warehouse_notes, ci.rejection_reason_code,
                     g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
                     g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm, g.qc_summary
              FROM items i
@@ -120,6 +152,8 @@ if ($inspectId > 0) {
 } elseif (!empty($queueItems)) {
     $selectedItem = $queueItems[0];
 }
+
+$rejectionReasons = getRejectionReasons();
 
 // Fetch existing defect pins for selected item
 $existingPins = [];
@@ -194,22 +228,43 @@ include __DIR__ . '/includes/header.php';
         </a>
     </div>
 
-    <!-- Filter Tabs -->
-    <div class="qc-tabs mb-3">
-        <a href="/qc_dashboard.php?tab=queue" class="qc-tab <?= $tab === 'queue' ? 'active' : '' ?>">
+    <!-- Status Filter Tabs -->
+    <div class="qc-tabs mb-2">
+        <a href="/qc_dashboard.php?tab=queue&amp;lane=<?= urlencode($lane) ?>" class="qc-tab <?= $tab === 'queue' ? 'active' : '' ?>">
             <i class="bi bi-inbox-fill"></i> Antrean Aktif (<?= $kpi['PENDING_INBOUND'] + $kpi['IN_QC'] ?>)
         </a>
-        <a href="/qc_dashboard.php?tab=pending" class="qc-tab <?= $tab === 'pending' ? 'active' : '' ?>">
+        <a href="/qc_dashboard.php?tab=pending&amp;lane=<?= urlencode($lane) ?>" class="qc-tab <?= $tab === 'pending' ? 'active' : '' ?>">
             Menunggu Inbound (<?= $kpi['PENDING_INBOUND'] ?>)
         </a>
-        <a href="/qc_dashboard.php?tab=in_qc" class="qc-tab <?= $tab === 'in_qc' ? 'active' : '' ?>">
+        <a href="/qc_dashboard.php?tab=in_qc&amp;lane=<?= urlencode($lane) ?>" class="qc-tab <?= $tab === 'in_qc' ? 'active' : '' ?>">
             Inspeksi QC (<?= $kpi['IN_QC'] ?>)
         </a>
-        <a href="/qc_dashboard.php?tab=listed" class="qc-tab <?= $tab === 'listed' ? 'active' : '' ?>">
+        <a href="/qc_dashboard.php?tab=listed&amp;lane=<?= urlencode($lane) ?>" class="qc-tab <?= $tab === 'listed' ? 'active' : '' ?>">
             Sudah Listed (<?= $kpi['LISTED'] ?>)
         </a>
-        <a href="/qc_dashboard.php?tab=rejected" class="qc-tab <?= $tab === 'rejected' ? 'active' : '' ?>">
+        <a href="/qc_dashboard.php?tab=rejected&amp;lane=<?= urlencode($lane) ?>" class="qc-tab <?= $tab === 'rejected' ? 'active' : '' ?>">
             Ditolak (<?= $kpi['REJECTED'] ?>)
+        </a>
+    </div>
+
+    <!-- Separate QC Lane Filter Strip (Semua / Jalur Cepat / Jalur Khusus) -->
+    <div class="qc-lane-bar mb-3">
+        <span style="font-size:12px;font-weight:700;color:var(--color-navy);margin-right:4px;">
+            <i class="bi bi-signpost-split-fill" style="color:var(--color-teal);"></i> Jalur QC:
+        </span>
+        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;lane=all"
+           class="subfilter-pill <?= $lane === 'all' ? 'active' : '' ?>">
+            Semua <span><?= $laneCounts['all'] ?></span>
+        </a>
+        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;lane=fast"
+           class="subfilter-pill <?= $lane === 'fast' ? 'active' : '' ?>"
+           title="Fashion, Home &amp; Living, Other">
+            <i class="bi bi-lightning-charge-fill"></i> Jalur Cepat <span><?= $laneCounts['fast'] ?></span>
+        </a>
+        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;lane=special"
+           class="subfilter-pill <?= $lane === 'special' ? 'active' : '' ?>"
+           title="Electronics &amp; PC, Hobbies &amp; Collectibles, Sports &amp; Outdoor">
+            <i class="bi bi-cpu-fill"></i> Jalur Khusus (Uji Fungsi) <span><?= $laneCounts['special'] ?></span>
         </a>
     </div>
 
@@ -233,9 +288,10 @@ include __DIR__ . '/includes/header.php';
                     <?php foreach ($queueItems as $qi): ?>
                         <?php
                             $cMeta    = getConsignmentStatusMeta($qi['consignment_status']);
+                            $qLane    = getQcLaneMeta((int) $qi['category_id']);
                             $isActive = ($selectedItem && (int) $selectedItem['id'] === (int) $qi['id']);
                         ?>
-                        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;inspect=<?= $qi['id'] ?>"
+                        <a href="/qc_dashboard.php?tab=<?= urlencode($tab) ?>&amp;lane=<?= urlencode($lane) ?>&amp;inspect=<?= $qi['id'] ?>"
                            class="qc-queue-item <?= $isActive ? 'active' : '' ?>">
                             <img
                                 src="/<?= htmlspecialchars($qi['photo']) ?>"
@@ -254,6 +310,9 @@ include __DIR__ . '/includes/header.php';
                                 <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
                                     <span class="order-status <?= $cMeta['class'] ?>" style="font-size:10px;padding:2px 8px;">
                                         <?= htmlspecialchars($cMeta['label']) ?>
+                                    </span>
+                                    <span class="qc-lane-badge <?= $qLane['badge_class'] ?>">
+                                        <?= htmlspecialchars($qLane['short']) ?>
                                     </span>
                                     <?php if (!empty($qi['assigned_grade'])): ?>
                                         <?php $gm = getGradeMeta($qi['assigned_grade']); ?>
@@ -289,6 +348,11 @@ include __DIR__ . '/includes/header.php';
                     $defLength  = ($selectedItem['actual_length_cm'] !== null && (float) $selectedItem['actual_length_cm'] > 0) ? (float) $selectedItem['actual_length_cm'] : '';
                     $isSold     = ($selectedItem['consignment_status'] === 'SOLD' || (int) $selectedItem['is_sold'] === 1);
                     $rubric     = getQcRubric((int) $selectedItem['category_id']);
+                    $selLane    = getQcLaneMeta((int) $selectedItem['category_id']);
+                    $preflight  = $rubric['preflight_checklist'] ?? [];
+                    $rawSummary = (string) ($selectedItem['qc_summary'] ?? '');
+                    $cleanSummaryNote = trim((string) preg_replace('/^\[Uji Fungsi QC:[^\]]*\]\s*/u', '', $rawSummary));
+                    $canPrintPassport = in_array($selectedItem['consignment_status'], ['LISTED', 'SOLD'], true) || !empty($selectedItem['assigned_grade']);
                     $dimMode    = $rubric['dimension_mode'];
                     if ($dimMode === 'hide') {
                         $defWidth  = '';
@@ -301,6 +365,10 @@ include __DIR__ . '/includes/header.php';
                     <div>
                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                             <span class="order-status <?= $selMeta['class'] ?>"><?= htmlspecialchars($selMeta['label']) ?></span>
+                            <span class="qc-lane-badge <?= $selLane['badge_class'] ?>" style="font-size:11px;padding:3px 10px;">
+                                <i class="bi <?= $selLane['lane'] === 'special' ? 'bi-cpu-fill' : 'bi-lightning-charge-fill' ?>"></i>
+                                <?= htmlspecialchars($selLane['label']) ?>
+                            </span>
                             <code style="font-size:12px;background:var(--color-bg);padding:3px 8px;border-radius:4px;">
                                 <?= htmlspecialchars($selectedItem['asset_uid']) ?>
                             </code>
@@ -317,9 +385,16 @@ include __DIR__ . '/includes/header.php';
                             &bull; Harga: <strong style="color:var(--color-teal);">Rp<?= number_format($selectedItem['price'], 0, ',', '.') ?></strong>
                         </div>
                     </div>
-                    <a href="/item.php?id=<?= $selectedItem['id'] ?>" target="_blank" class="btn btn-secondary btn-sm">
-                        <i class="bi bi-box-arrow-up-right"></i> Preview Halaman Produk
-                    </a>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                        <?php if ($canPrintPassport): ?>
+                            <a href="/print_passport.php?item_id=<?= (int) $selectedItem['id'] ?>" target="_blank" class="btn btn-primary btn-sm">
+                                <i class="bi bi-qr-code"></i> Cetak Stiker QR
+                            </a>
+                        <?php endif; ?>
+                        <a href="/item.php?id=<?= $selectedItem['id'] ?>" target="_blank" class="btn btn-secondary btn-sm">
+                            <i class="bi bi-box-arrow-up-right"></i> Preview Halaman Produk
+                        </a>
+                    </div>
                 </div>
 
                 <!-- Inbound Ticket Bar -->
@@ -479,10 +554,30 @@ include __DIR__ . '/includes/header.php';
                             </div>
                             <?php endif; ?>
 
+                            <?php if (!empty($preflight)): ?>
+                            <div class="qc-preflight-box mt-2">
+                                <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:8px;">
+                                    <i class="bi bi-cpu-fill"></i> Pre-Flight Checklist Uji Fungsi (<?= htmlspecialchars($rubric['name']) ?>)
+                                </div>
+                                <div class="qc-preflight-grid">
+                                    <?php foreach ($preflight as $ckKey => $ckLabel): ?>
+                                        <?php $isChecked = str_contains($rawSummary, $ckLabel); ?>
+                                        <label class="qc-preflight-item">
+                                            <input type="checkbox" class="qc-preflight-check" value="<?= htmlspecialchars($ckKey) ?>" <?= $isChecked ? 'checked' : '' ?>>
+                                            <span><?= htmlspecialchars($ckLabel) ?></span>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </div>
+                                <small class="text-muted" style="font-size:11px;display:block;margin-top:6px;">
+                                    Item yang dicentang otomatis digabungkan ke Ringkasan Laporan QC agar transparan di halaman produk.
+                                </small>
+                            </div>
+                            <?php endif; ?>
+
                             <div class="form-group mt-1">
                                 <label class="form-label" for="qc_summary">Ringkasan Laporan QC (Tampil ke Pembeli)</label>
                                 <textarea id="qc_summary" class="form-control" rows="3"
-                                          placeholder="<?= htmlspecialchars($rubric['summary_hint']) ?>"><?= htmlspecialchars($selectedItem['qc_summary'] ?? '') ?></textarea>
+                                          placeholder="<?= htmlspecialchars($rubric['summary_hint']) ?>"><?= htmlspecialchars($cleanSummaryNote) ?></textarea>
                             </div>
 
                             <button type="submit" id="approveQcBtn" class="btn btn-primary" style="width:100%;" <?= $isSold ? 'disabled' : '' ?>>
@@ -493,12 +588,21 @@ include __DIR__ . '/includes/header.php';
                         <!-- Reject Box -->
                         <?php if (!$isSold): ?>
                         <div class="qc-reject-box">
-                            <label class="form-label" for="rejectReason" style="color:#991b1b;">
+                            <label class="form-label" for="rejectReasonCode" style="color:#991b1b;">
                                 <i class="bi bi-exclamation-octagon"></i> Tolak Barang (Tidak Lolos QC)
                             </label>
-                            <div style="display:flex;gap:8px;margin-top:6px;">
+                            <?php $existingRejCode = (string) ($selectedItem['rejection_reason_code'] ?? ''); ?>
+                            <select id="rejectReasonCode" class="form-control" style="margin-top:6px;margin-bottom:8px;font-size:13px;">
+                                <option value="">-- Pilih Kode Alasan Penolakan (Wajib) --</option>
+                                <?php foreach ($rejectionReasons as $rCode => $rLabel): ?>
+                                    <option value="<?= htmlspecialchars($rCode) ?>" <?= $existingRejCode === $rCode ? 'selected' : '' ?>>
+                                        <?= htmlspecialchars($rLabel) ?> (<?= htmlspecialchars($rCode) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div style="display:flex;gap:8px;">
                                 <input type="text" id="rejectReason" class="form-control"
-                                       placeholder="Alasan penolakan (min. 5 karakter)…"
+                                       placeholder="Catatan detail penolakan untuk Seller (min. 5 karakter)…"
                                        value="<?= htmlspecialchars($selectedItem['warehouse_notes'] ?? '') ?>">
                                 <button type="button" id="rejectQcBtn" class="btn btn-danger btn-sm"
                                         data-item-id="<?= $selectedItem['id'] ?>">
@@ -775,6 +879,7 @@ include __DIR__ . '/includes/header.php';
 
             const rawW = (document.getElementById('actual_width_cm')?.value || '').trim();
             const rawL = (document.getElementById('actual_length_cm')?.value || '').trim();
+            const checkedTests = [...document.querySelectorAll('.qc-preflight-check:checked')].map(el => el.value);
             const payload = {
                 action: 'approve',
                 item_id: itemId,
@@ -785,6 +890,7 @@ include __DIR__ . '/includes/header.php';
                 actual_width_cm: rawW !== '' ? parseFloat(rawW) : null,
                 actual_length_cm: rawL !== '' ? parseFloat(rawL) : null,
                 qc_summary: document.getElementById('qc_summary').value.trim(),
+                checked_tests: checkedTests,
                 defect_pins: pins
             };
 
@@ -815,9 +921,14 @@ include __DIR__ . '/includes/header.php';
     const rejectBtn = document.getElementById('rejectQcBtn');
     if (rejectBtn) {
         rejectBtn.addEventListener('click', async function () {
-            const reason = document.getElementById('rejectReason')?.value.trim() || '';
+            const reasonCode = document.getElementById('rejectReasonCode')?.value.trim() || '';
+            const reason     = document.getElementById('rejectReason')?.value.trim() || '';
+            if (!reasonCode) {
+                showToast('Pilih kode alasan penolakan QC terlebih dahulu.', 'error');
+                return;
+            }
             if (reason.length < 5) {
-                showToast('Isi alasan penolakan minimal 5 karakter.', 'error');
+                showToast('Isi catatan detail penolakan minimal 5 karakter.', 'error');
                 return;
             }
             if (!confirm('Yakin menolak barang ini dan menandainya untuk dikembalikan ke Seller?')) return;
@@ -827,7 +938,12 @@ include __DIR__ . '/includes/header.php';
                 const res = await fetch('/api/qc_submit.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: 'reject', item_id: itemId, warehouse_notes: reason })
+                    body: JSON.stringify({
+                        action: 'reject',
+                        item_id: itemId,
+                        rejection_reason_code: reasonCode,
+                        warehouse_notes: reason
+                    })
                 });
                 const data = await res.json();
                 if (data.success) {

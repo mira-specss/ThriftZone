@@ -1,17 +1,28 @@
 <?php
 /**
- * api/order_action.php – Order lifecycle completion & Escrow release endpoint (V2).
+ * api/order_action.php – Order lifecycle, Escrow release, QRIS verification,
+ *                        2x24h Functional Warranty & Dispute Resolution endpoint (V2).
  *
- * POST JSON:
- *   { "action": "complete", "order_id": 123 }
- *     - Buyer confirms "Pesanan Selesai" on Paid / Packed / Shipped order
- *     - Sets orders.status = 'Delivered', escrow_status = 'RELEASED', completed_at = NOW()
- *     - Settles payout_ledger ('ESCROW_HELD' -> 'SETTLED') & credits Seller users.wallet_balance
- *     - Credits Eco-Impact (CO2 kg, water liters, eco_points, eco_level) to eco_impact_logs & users (Buyer & Seller)
- *     - Adds purchased items to Buyer's digital_wardrobe ('OWNED')
- *
- *   { "action": "advance_status", "order_id": 123, "next_status": "Packed" | "Shipped" }
- *     - Optional Admin QC action to advance order fulfillment status.
+ * Supported POST actions (JSON or multipart/form-data):
+ *   1) complete (Buyer owner, JSON):
+ *      - Blocked when dispute_status = 'OPEN'.
+ *      - Runs settleOrderCompletion(): Delivered + Escrow RELEASED + payout_ledger SETTLED
+ *        + Seller wallet credit + Eco-Impact logs + Digital Wardrobe OWNED.
+ *   2) verify_payment (admin_qc, JSON):
+ *      - Approves (Pending Payment -> Paid) or rejects static QRIS proof.
+ *   3) advance_status (admin_qc, JSON):
+ *      - Paid -> Packed -> Shipped.
+ *      - When transitioning to Shipped, automatically sets shipped_at = NOW()
+ *        and warranty_expires_at = NOW() + INTERVAL '48 hours'.
+ *   4) open_dispute (Buyer owner, multipart/form-data or JSON):
+ *      - Allowed only when status = 'Shipped' and dispute_status = 'NONE'.
+ *      - Requires dispute_reason, supports optional dispute_proof upload (prefix dispute_).
+ *      - Sets dispute_status = 'OPEN'; escrow remains HELD.
+ *   5) resolve_dispute (admin_qc, JSON):
+ *      - decision = 'refund': status = 'Cancelled', escrow_status = 'REFUNDED',
+ *        dispute_status = 'RESOLVED_REFUND', payout_ledger = 'CANCELLED',
+ *        items return to consignment_status = 'IN_QC' (is_sold = 0) for re-inspection.
+ *      - decision = 'release': dispute_status = 'RESOLVED_RELEASE' + settleOrderCompletion().
  */
 
 session_start();
@@ -32,7 +43,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$body    = json_decode(file_get_contents('php://input'), true);
+$contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+if (str_contains($contentType, 'multipart/form-data') || !empty($_POST)) {
+    $body = $_POST;
+} else {
+    $decoded = json_decode(file_get_contents('php://input'), true);
+    $body    = is_array($decoded) ? $decoded : [];
+}
+
 $action  = trim((string) ($body['action'] ?? ''));
 $orderId = (int) ($body['order_id'] ?? 0);
 $userId  = (int) $_SESSION['user_id'];
@@ -52,7 +70,7 @@ try {
 
         // Lock order row owned by buyer
         $ordStmt = $db->prepare(
-            'SELECT id, user_id, status, escrow_status, completed_at
+            'SELECT id, user_id, status, escrow_status, dispute_status, completed_at
              FROM orders
              WHERE id = ? AND user_id = ?
              FOR UPDATE'
@@ -73,6 +91,16 @@ try {
             exit;
         }
 
+        if (($order['dispute_status'] ?? 'NONE') === 'OPEN') {
+            $db->rollBack();
+            http_response_code(409);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Pesanan tidak dapat diselesaikan karena komplain/retur sedang aktif ditinjau oleh Admin QC. Mohon tunggu keputusan resolusi.',
+            ]);
+            exit;
+        }
+
         if (!in_array($order['status'], ['Paid', 'Packed', 'Shipped'], true)) {
             $db->rollBack();
             http_response_code(409);
@@ -80,201 +108,18 @@ try {
             exit;
         }
 
-        // 1) Mark order as Delivered + Escrow RELEASED + completed_at = NOW()
-        $db->prepare(
-            "UPDATE orders
-             SET status = 'Delivered',
-                 escrow_status = 'RELEASED',
-                 completed_at = NOW()
-             WHERE id = ?"
-        )->execute([$orderId]);
-
-        // 2) Settle payout_ledger & credit Seller wallet_balance atomically
-        $settleStmt = $db->prepare(
-            "UPDATE payout_ledger
-             SET payout_status = 'SETTLED',
-                 settled_at = NOW()
-             WHERE order_id = ? AND payout_status = 'ESCROW_HELD'
-             RETURNING seller_id, net_payout, commission_amount"
-        );
-        $settleStmt->execute([$orderId]);
-        $settledRows = $settleStmt->fetchAll();
-
-        $creditWallet = $db->prepare(
-            'UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?'
-        );
-        $totalSellerCredited = 0.0;
-
-        foreach ($settledRows as $sr) {
-            $net = (float) $sr['net_payout'];
-            if ($net > 0) {
-                $creditWallet->execute([$net, (int) $sr['seller_id']]);
-                $totalSellerCredited += $net;
-            }
-        }
-
-        // 3) Fetch order items to credit Eco-Impact (Buyer & Seller) and populate Digital Wardrobe
-        $itemsStmt = $db->prepare(
-            'SELECT oi.id AS order_item_id, oi.item_id, oi.price,
-                    COALESCE(oi.seller_id, i.user_id) AS seller_id,
-                    i.category_id, i.subtype, i.title, i.asset_uid
-             FROM order_items oi
-             JOIN items i ON i.id = oi.item_id
-             WHERE oi.order_id = ?'
-        );
-        $itemsStmt->execute([$orderId]);
-        $orderItems = $itemsStmt->fetchAll();
-
-        // Fallback for pre-V2 orders that had no payout_ledger created at checkout
-        if (empty($settledRows) && !empty($orderItems)) {
-            $insFallbackLedger = $db->prepare(
-                "INSERT INTO payout_ledger
-                   (order_id, order_item_id, seller_id, gross_amount,
-                    commission_rate, commission_amount, net_payout, payout_status, settled_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 'SETTLED', NOW())
-                 ON CONFLICT (order_item_id) DO NOTHING
-                 RETURNING seller_id, net_payout"
-            );
-            foreach ($orderItems as $oi) {
-                $split = calculateCommissionSplit((int) $oi['price'], TZ_COMMISSION_RATE);
-                $insFallbackLedger->execute([
-                    $orderId,
-                    (int) $oi['order_item_id'],
-                    (int) $oi['seller_id'],
-                    $split['gross_amount'],
-                    $split['commission_rate'],
-                    $split['commission_amount'],
-                    $split['seller_net_amount'],
-                ]);
-                $fbRow = $insFallbackLedger->fetch();
-                if ($fbRow) {
-                    $creditWallet->execute([(float) $fbRow['net_payout'], (int) $fbRow['seller_id']]);
-                    $totalSellerCredited += (float) $fbRow['net_payout'];
-                    $settledRows[] = $fbRow;
-                }
-            }
-        }
-
-        $insEcoLog = $db->prepare(
-            'INSERT INTO eco_impact_logs
-               (order_id, item_id, user_id, actor_role, co2_saved_kg, water_saved_liters, points_earned)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (order_id, item_id, user_id, actor_role) DO NOTHING
-             RETURNING id'
-        );
-
-        $updUserEco = $db->prepare(
-            'UPDATE users
-             SET eco_co2_saved_kg       = eco_co2_saved_kg + ?,
-                 eco_water_saved_liters = eco_water_saved_liters + ?,
-                 eco_points             = eco_points + ?
-             WHERE id = ?
-             RETURNING eco_points'
-        );
-
-        $updUserLevel = $db->prepare('UPDATE users SET eco_level = ? WHERE id = ?');
-
-        $insWardrobe = $db->prepare(
-            "INSERT INTO digital_wardrobe
-               (owner_id, item_id, order_id, asset_uid, wardrobe_status)
-             VALUES (?, ?, ?, ?, 'OWNED')
-             ON CONFLICT (owner_id, item_id) DO NOTHING
-             RETURNING id"
-        );
-
-        $buyerTotalCo2    = 0.0;
-        $buyerTotalWater  = 0.0;
-        $buyerTotalPoints = 0;
-        $buyerNewLevel    = null;
-        $wardrobeAdded    = 0;
-
-        foreach ($orderItems as $oi) {
-            $bm = getEcoBenchmark(
-                $db,
-                (int) $oi['category_id'],
-                $oi['subtype'],
-                (string) $oi['title']
-            );
-
-            // Credit BUYER eco-impact (idempotent)
-            $insEcoLog->execute([
-                $orderId,
-                (int) $oi['item_id'],
-                $userId,
-                'BUYER',
-                $bm['co2_saved_kg'],
-                $bm['water_saved_liters'],
-                $bm['eco_points_reward'],
-            ]);
-            if ($insEcoLog->fetchColumn()) {
-                $updUserEco->execute([
-                    $bm['co2_saved_kg'],
-                    $bm['water_saved_liters'],
-                    $bm['eco_points_reward'],
-                    $userId,
-                ]);
-                $newBuyerPts   = (int) $updUserEco->fetchColumn();
-                $buyerNewLevel = calculateEcoLevel($newBuyerPts);
-                $updUserLevel->execute([$buyerNewLevel, $userId]);
-
-                $buyerTotalCo2    += $bm['co2_saved_kg'];
-                $buyerTotalWater  += $bm['water_saved_liters'];
-                $buyerTotalPoints += $bm['eco_points_reward'];
-            }
-
-            // Credit SELLER eco-impact (idempotent)
-            $sellerId = (int) $oi['seller_id'];
-            if ($sellerId > 0) {
-                $insEcoLog->execute([
-                    $orderId,
-                    (int) $oi['item_id'],
-                    $sellerId,
-                    'SELLER',
-                    $bm['co2_saved_kg'],
-                    $bm['water_saved_liters'],
-                    $bm['eco_points_reward'],
-                ]);
-                if ($insEcoLog->fetchColumn()) {
-                    $updUserEco->execute([
-                        $bm['co2_saved_kg'],
-                        $bm['water_saved_liters'],
-                        $bm['eco_points_reward'],
-                        $sellerId,
-                    ]);
-                    $newSellerPts   = (int) $updUserEco->fetchColumn();
-                    $newSellerLevel = calculateEcoLevel($newSellerPts);
-                    $updUserLevel->execute([$newSellerLevel, $sellerId]);
-                }
-            }
-
-            // Insert into Buyer's Digital Wardrobe
-            $insWardrobe->execute([
-                $userId,
-                (int) $oi['item_id'],
-                $orderId,
-                $oi['asset_uid'],
-            ]);
-            if ($insWardrobe->fetchColumn()) {
-                $wardrobeAdded++;
-            }
-        }
-
+        $settlement = settleOrderCompletion($db, $orderId, $userId);
         $db->commit();
 
         echo json_encode([
-            'success'               => true,
-            'message'               => 'Pesanan selesai! Dana escrow dilepas ke Seller, Eco-Impact dikreditkan, dan barang masuk ke Digital Wardrobe kamu.',
-            'order_status'          => 'Delivered',
-            'escrow_status'         => 'RELEASED',
-            'payouts_settled'       => count($settledRows),
-            'seller_payout_total'   => round($totalSellerCredited, 2),
-            'wardrobe_added'        => $wardrobeAdded,
-            'eco_earned'            => [
-                'co2_saved_kg'       => round($buyerTotalCo2, 2),
-                'water_saved_liters' => round($buyerTotalWater, 2),
-                'points_earned'      => $buyerTotalPoints,
-                'new_eco_level'      => $buyerNewLevel,
-            ],
+            'success'             => true,
+            'message'             => 'Pesanan selesai! Dana escrow dilepas ke Seller, Eco-Impact dikreditkan, dan barang masuk ke Digital Wardrobe kamu.',
+            'order_status'        => 'Delivered',
+            'escrow_status'       => 'RELEASED',
+            'payouts_settled'     => $settlement['payouts_settled'],
+            'seller_payout_total' => $settlement['seller_payout_total'],
+            'wardrobe_added'      => $settlement['wardrobe_added'],
+            'eco_earned'          => $settlement['eco_earned'],
         ]);
         exit;
     }
@@ -403,17 +248,237 @@ try {
             exit;
         }
 
-        $db->prepare('UPDATE orders SET status = ? WHERE id = ?')->execute([$nextStatus, $orderId]);
+        $warrantyExpiresAt = null;
+        if ($nextStatus === 'Shipped') {
+            $upd = $db->prepare(
+                "UPDATE orders
+                 SET status              = 'Shipped',
+                     shipped_at          = NOW(),
+                     warranty_expires_at = NOW() + INTERVAL '48 hours'
+                 WHERE id = ?
+                 RETURNING shipped_at, warranty_expires_at"
+            );
+            $upd->execute([$orderId]);
+            $shipRow           = $upd->fetch();
+            $warrantyExpiresAt = $shipRow['warranty_expires_at'] ?? null;
+        } else {
+            $db->prepare('UPDATE orders SET status = ? WHERE id = ?')->execute([$nextStatus, $orderId]);
+        }
+
         $db->commit();
 
+        $orderPad = str_pad((string) $orderId, 6, '0', STR_PAD_LEFT);
         $msg = $nextStatus === 'Packed'
-            ? "Pesanan #" . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT) . " selesai dikemas dengan Reused Box + Stiker ThriftZone."
-            : "Pesanan #" . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT) . " berhasil dikirim ke pembeli (Shipped).";
+            ? "Pesanan #{$orderPad} selesai dikemas dengan Reused Box + Stiker Segel QR ThriftZone."
+            : "Pesanan #{$orderPad} berhasil dikirim ke pembeli (Shipped). Garansi Uji Fungsi 2×24 jam telah aktif.";
 
         echo json_encode([
-            'success'      => true,
-            'message'      => $msg,
-            'order_status' => $nextStatus,
+            'success'             => true,
+            'message'             => $msg,
+            'order_status'        => $nextStatus,
+            'warranty_expires_at' => $warrantyExpiresAt,
+        ]);
+        exit;
+    }
+
+    // ── ACTION 4: BUYER OPENS DISPUTE / RETURN CLAIM (2x24h WARRANTY) ──
+    if ($action === 'open_dispute') {
+        $reason = trim((string) ($body['dispute_reason'] ?? ''));
+        if (mb_strlen($reason) < 10) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Jelaskan kendala/alasan komplain minimal 10 karakter agar tim QC dapat menindaklanjuti.']);
+            exit;
+        }
+        if (mb_strlen($reason) > 1000) {
+            $reason = mb_substr($reason, 0, 1000);
+        }
+
+        // Handle optional proof image upload before opening transaction
+        $proofPath = null;
+        if (isset($_FILES['dispute_proof']) && (int) ($_FILES['dispute_proof']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $up = handleProductPhotoUpload($_FILES['dispute_proof'], __DIR__ . '/../uploads', 'dispute');
+            if (!$up['success']) {
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $up['message']]);
+                exit;
+            }
+            $proofPath = $up['path'];
+        }
+
+        $db->beginTransaction();
+
+        $ordStmt = $db->prepare(
+            'SELECT id, user_id, status, escrow_status, dispute_status
+             FROM orders
+             WHERE id = ? AND user_id = ?
+             FOR UPDATE'
+        );
+        $ordStmt->execute([$orderId, $userId]);
+        $order = $ordStmt->fetch();
+
+        if (!$order) {
+            $db->rollBack();
+            if ($proofPath && is_file(__DIR__ . '/../' . $proofPath)) {
+                @unlink(__DIR__ . '/../' . $proofPath);
+            }
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Pesanan tidak ditemukan.']);
+            exit;
+        }
+
+        if ($order['status'] !== 'Shipped') {
+            $db->rollBack();
+            if ($proofPath && is_file(__DIR__ . '/../' . $proofPath)) {
+                @unlink(__DIR__ . '/../' . $proofPath);
+            }
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Komplain / retur hanya dapat diajukan saat pesanan berstatus Shipped (dalam masa Garansi Uji Fungsi 2×24 jam).']);
+            exit;
+        }
+
+        if (($order['dispute_status'] ?? 'NONE') !== 'NONE') {
+            $db->rollBack();
+            if ($proofPath && is_file(__DIR__ . '/../' . $proofPath)) {
+                @unlink(__DIR__ . '/../' . $proofPath);
+            }
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Pesanan ini sudah memiliki pengajuan komplain sebelumnya.']);
+            exit;
+        }
+
+        $db->prepare(
+            "UPDATE orders
+             SET dispute_status    = 'OPEN',
+                 dispute_reason    = ?,
+                 dispute_proof     = ?,
+                 dispute_opened_at = NOW()
+             WHERE id = ?"
+        )->execute([$reason, $proofPath, $orderId]);
+
+        $db->commit();
+
+        $orderPad = str_pad((string) $orderId, 6, '0', STR_PAD_LEFT);
+        echo json_encode([
+            'success'        => true,
+            'message'        => "Komplain / retur untuk Pesanan #{$orderPad} berhasil diajukan. Dana Escrow tetap ditahan (HELD) hingga Admin QC menyelesaikan peninjauan.",
+            'dispute_status' => 'OPEN',
+            'escrow_status'  => 'HELD',
+            'dispute_proof'  => $proofPath,
+        ]);
+        exit;
+    }
+
+    // ── ACTION 5: ADMIN QC RESOLVES DISPUTE (REFUND OR RELEASE) ────────
+    if ($action === 'resolve_dispute') {
+        $admin          = requireAdminQc($db, true);
+        $decision       = trim((string) ($body['decision'] ?? ''));
+        $resolutionNote = trim((string) ($body['resolution_note'] ?? ''));
+
+        if (!in_array($decision, ['refund', 'release'], true)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Keputusan resolusi harus refund atau release.']);
+            exit;
+        }
+        if (mb_strlen($resolutionNote) < 5) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Catatan resolusi komplain wajib diisi (minimal 5 karakter).']);
+            exit;
+        }
+
+        $db->beginTransaction();
+
+        $ordStmt = $db->prepare(
+            'SELECT id, user_id, status, escrow_status, dispute_status
+             FROM orders
+             WHERE id = ?
+             FOR UPDATE'
+        );
+        $ordStmt->execute([$orderId]);
+        $order = $ordStmt->fetch();
+
+        if (!$order) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Pesanan tidak ditemukan.']);
+            exit;
+        }
+
+        if (($order['dispute_status'] ?? 'NONE') !== 'OPEN') {
+            $db->rollBack();
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Pesanan ini tidak memiliki komplain aktif (OPEN) untuk diproses.']);
+            exit;
+        }
+
+        $orderPad = str_pad((string) $orderId, 6, '0', STR_PAD_LEFT);
+
+        if ($decision === 'refund') {
+            // Approve refund: Cancelled + Escrow REFUNDED + RESOLVED_REFUND + payout CANCELLED + items back to IN_QC
+            $db->prepare(
+                "UPDATE orders
+                 SET status                  = 'Cancelled',
+                     escrow_status           = 'REFUNDED',
+                     dispute_status          = 'RESOLVED_REFUND',
+                     dispute_resolved_by     = ?,
+                     dispute_resolved_at     = NOW(),
+                     dispute_resolution_note = ?
+                 WHERE id = ?"
+            )->execute([(int) $admin['id'], $resolutionNote, $orderId]);
+
+            $db->prepare(
+                "UPDATE payout_ledger
+                 SET payout_status = 'CANCELLED'
+                 WHERE order_id = ? AND payout_status = 'ESCROW_HELD'"
+            )->execute([$orderId]);
+
+            $db->prepare(
+                "UPDATE items
+                 SET is_sold            = 0,
+                     consignment_status = 'IN_QC'
+                 WHERE id IN (SELECT item_id FROM order_items WHERE order_id = ?)"
+            )->execute([$orderId]);
+
+            $db->prepare(
+                "UPDATE consignment_inbounds
+                 SET inbound_status = 'RECEIVED_AT_HUB'
+                 WHERE item_id IN (SELECT item_id FROM order_items WHERE order_id = ?)"
+            )->execute([$orderId]);
+
+            $db->commit();
+
+            echo json_encode([
+                'success'        => true,
+                'message'        => "Komplain Pesanan #{$orderPad} disetujui (Refund). Dana Escrow dikembalikan ke Pembeli dan barang dikembalikan ke antrean IN_QC untuk pemeriksaan ulang.",
+                'order_status'   => 'Cancelled',
+                'escrow_status'  => 'REFUNDED',
+                'dispute_status' => 'RESOLVED_REFUND',
+            ]);
+            exit;
+        }
+
+        // Reject dispute & release escrow to Seller using shared settlement helper
+        $db->prepare(
+            "UPDATE orders
+             SET dispute_status          = 'RESOLVED_RELEASE',
+                 dispute_resolved_by     = ?,
+                 dispute_resolved_at     = NOW(),
+                 dispute_resolution_note = ?
+             WHERE id = ?"
+        )->execute([(int) $admin['id'], $resolutionNote, $orderId]);
+
+        $settlement = settleOrderCompletion($db, $orderId, (int) $order['user_id']);
+        $db->commit();
+
+        echo json_encode([
+            'success'             => true,
+            'message'             => "Komplain Pesanan #{$orderPad} ditutup dan dana Escrow berhasil dicairkan ke Wallet Seller (Delivered).",
+            'order_status'        => 'Delivered',
+            'escrow_status'       => 'RELEASED',
+            'dispute_status'      => 'RESOLVED_RELEASE',
+            'payouts_settled'     => $settlement['payouts_settled'],
+            'seller_payout_total' => $settlement['seller_payout_total'],
+            'wardrobe_added'      => $settlement['wardrobe_added'],
+            'eco_earned'          => $settlement['eco_earned'],
         ]);
         exit;
     }

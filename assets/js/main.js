@@ -445,3 +445,114 @@ document.addEventListener('click', function (e) {
         icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
     }
 });
+
+/* ── Tiered Commission Calculator (Single Source of Truth on Frontend) ──
+ *   < Rp300.000              => 18% platform / 82% seller
+ *   Rp300.000 - Rp1.500.000  => 13% platform / 87% seller
+ *   > Rp1.500.000            =>  9% platform / 91% seller
+ */
+window.calculateTieredCommission = function (rawPrice) {
+    const gross = Math.max(0, Number(rawPrice) || 0);
+    let rate = 18;
+    let tierKey = 'tier_1';
+    let tierLabel = 'Tier 1 (< Rp300.000 · Komisi 18%)';
+
+    if (gross > 1500000) {
+        rate = 9;
+        tierKey = 'tier_3';
+        tierLabel = 'Tier 3 (> Rp1.500.000 · Komisi 9%)';
+    } else if (gross >= 300000) {
+        rate = 13;
+        tierKey = 'tier_2';
+        tierLabel = 'Tier 2 (Rp300.000 – Rp1.500.000 · Komisi 13%)';
+    }
+
+    const sellerRate = 100 - rate;
+    const commission = Math.round(gross * (rate / 100));
+    const sellerNet = Math.max(0, Math.round(gross - commission));
+
+    return {
+        gross,
+        rate,
+        sellerRate,
+        commission,
+        sellerNet,
+        tierKey,
+        tierLabel
+    };
+};
+
+window.bindSellCommissionCalculator = function (priceInput) {
+    if (!priceInput) return;
+
+    const payoutHint = document.getElementById('payoutEstimateHint');
+    const calcBox    = document.getElementById('commissionCalcBox');
+    const tierBadge  = document.getElementById('calcTierBadge');
+    const ratePill   = document.getElementById('calcRatePill');
+    const grossVal   = document.getElementById('calcGrossVal');
+    const feeLabel   = document.getElementById('calcFeeLabel');
+    const feeVal     = document.getElementById('calcFeeVal');
+    const netLabel   = document.getElementById('calcNetLabel');
+    const netVal     = document.getElementById('calcNetVal');
+
+    function render() {
+        const val = parseInt(String(priceInput.value || '').replace(/\D/g, ''), 10) || 0;
+        const res = window.calculateTieredCommission(val);
+
+        if (payoutHint) {
+            if (val > 0) {
+                payoutHint.innerHTML = `Tarif aktif <strong>${res.rate}%</strong> &bull; Estimasi dana bersih (${res.sellerRate}%): `
+                    + `<strong style="color:var(--color-teal);">Rp${res.sellerNet.toLocaleString('id-ID')}</strong>`;
+            } else {
+                payoutHint.textContent = 'Masukkan harga jual untuk melihat simulasi komisi bertingkat (18% / 13% / 9%).';
+            }
+        }
+
+        if (calcBox) {
+            if (tierBadge) tierBadge.textContent = val > 0 ? res.tierLabel : 'Tier otomatis menyesuaikan harga jual barang';
+            if (ratePill) ratePill.textContent = `Komisi ${res.rate}%`;
+            if (grossVal) grossVal.textContent = 'Rp' + res.gross.toLocaleString('id-ID');
+            if (feeLabel) feeLabel.textContent = `Komisi QC & Platform (${res.rate}%)`;
+            if (feeVal) feeVal.textContent = '-Rp' + res.commission.toLocaleString('id-ID');
+            if (netLabel) netLabel.textContent = `Estimasi Masuk Wallet (${res.sellerRate}%)`;
+            if (netVal) netVal.textContent = 'Rp' + res.sellerNet.toLocaleString('id-ID');
+
+            calcBox.querySelectorAll('.commission-tier-chip').forEach(chip => {
+                chip.classList.toggle('is-active', val > 0 && chip.dataset.tierKey === res.tierKey);
+            });
+        }
+    }
+
+    priceInput.addEventListener('input', render);
+    render();
+};
+
+/* ── Copy Public Storefront Link Button (profile.php) ── */
+document.addEventListener('click', async function (e) {
+    const btn = e.target.closest('.copy-store-link-btn');
+    if (!btn) return;
+
+    const path = btn.dataset.copyPath || btn.dataset.copyUrl || '';
+    if (!path) return;
+    const fullUrl = /^https?:\/\//i.test(path)
+        ? path
+        : (window.location.origin + (path.startsWith('/') ? path : '/' + path));
+
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(fullUrl);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = fullUrl;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        }
+        showToast('✓ Link etalase berhasil disalin!');
+    } catch {
+        showToast('Gagal menyalin link. Salin manual: ' + fullUrl, 'error');
+    }
+});

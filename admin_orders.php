@@ -6,8 +6,9 @@
  *   - Verify Buyer's static QRIS payment proofs & unique 3-digit codes (Pending Payment -> Paid / Reject)
  *   - Pack Paid orders using Reused Inbound Box + Stiker ThriftZone (Paid -> Packed)
  *   - Ship Packed orders to Buyers (Packed -> Shipped)
+ *   - Handle 2x24h functional test warranty disputes (OPEN -> RESOLVED_REFUND / RESOLVED_RELEASE)
  *   - Process Seller Wallet withdrawal requests to Bank / E-Wallet (PENDING -> PAID / REJECTED)
- *   - Track Escrow settlements (HELD -> RELEASED) & Platform Commission (20%)
+ *   - Track Escrow settlements (HELD -> RELEASED) & Tiered Platform Commission (18% / 13% / 9%)
  */
 
 session_start();
@@ -25,18 +26,19 @@ try {
 $pageTitle = 'Admin Order Hub';
 
 $tab = $_GET['tab'] ?? 'actionable';
-$validTabs = ['actionable', 'verify', 'paid', 'packed', 'shipped', 'delivered', 'pending', 'cancelled', 'withdrawals', 'all'];
+$validTabs = ['actionable', 'verify', 'paid', 'packed', 'shipped', 'disputes', 'delivered', 'pending', 'cancelled', 'withdrawals', 'all'];
 if (!in_array($tab, $validTabs, true)) {
     $tab = 'actionable';
 }
 
-// KPI counts across order statuses, payment verification queue, withdrawals & platform commission
+// KPI counts across order statuses, payment verification queue, disputes, withdrawals & platform commission
 $kpi = [
     'Verify Payment'  => 0,
     'Pending Payment' => 0,
     'Paid'            => 0,
     'Packed'          => 0,
     'Shipped'         => 0,
+    'Disputes'        => 0,
     'Delivered'       => 0,
     'Cancelled'       => 0,
 ];
@@ -55,6 +57,10 @@ try {
 
     $kpi['Verify Payment'] = (int) $db->query(
         "SELECT COUNT(*) FROM orders WHERE status = 'Pending Payment' AND payment_proof IS NOT NULL"
+    )->fetchColumn();
+
+    $kpi['Disputes'] = (int) $db->query(
+        "SELECT COUNT(*) FROM orders WHERE dispute_status = 'OPEN'"
     )->fetchColumn();
 
     $wdKpi = $db->query(
@@ -103,11 +109,12 @@ if ($tab === 'withdrawals') {
         'paid'      => "o.status = 'Paid'",
         'packed'    => "o.status = 'Packed'",
         'shipped'   => "o.status = 'Shipped'",
+        'disputes'  => "o.dispute_status <> 'NONE'",
         'delivered' => "o.status = 'Delivered'",
         'pending'   => "o.status = 'Pending Payment' AND o.payment_proof IS NULL",
         'cancelled' => "o.status = 'Cancelled'",
         'all'       => '1 = 1',
-        default     => "((o.status = 'Pending Payment' AND o.payment_proof IS NOT NULL) OR o.status IN ('Paid', 'Packed', 'Shipped'))",
+        default     => "((o.status = 'Pending Payment' AND o.payment_proof IS NOT NULL) OR o.status IN ('Paid', 'Packed', 'Shipped') OR o.dispute_status = 'OPEN')",
     };
 
     try {
@@ -117,6 +124,9 @@ if ($tab === 'withdrawals') {
                     o.platform_fee_total, o.seller_payout_total,
                     o.escrow_status, o.payment_unique_code, o.payment_proof,
                     o.payment_sender_name, o.payment_submitted_at, o.payment_rejection_note,
+                    o.shipped_at, o.warranty_expires_at,
+                    o.dispute_status, o.dispute_reason, o.dispute_proof,
+                    o.dispute_opened_at, o.dispute_resolved_at, o.dispute_resolution_note,
                     o.total, o.status, o.created_at, o.eta, o.completed_at,
                     u.name AS buyer_name, u.email AS buyer_email,
                     pm.name AS packaging_name
@@ -126,6 +136,7 @@ if ($tab === 'withdrawals') {
              WHERE {$whereSql}
              ORDER BY
                 CASE
+                    WHEN o.dispute_status = 'OPEN' THEN 0
                     WHEN o.status = 'Pending Payment' AND o.payment_proof IS NOT NULL THEN 1
                     WHEN o.status = 'Paid' THEN 2
                     WHEN o.status = 'Packed' THEN 3
@@ -140,7 +151,7 @@ if ($tab === 'withdrawals') {
         $orders = $oStmt->fetchAll();
 
         $orderItemsStmt = $db->prepare(
-            'SELECT oi.id, oi.item_id, oi.price, oi.commission_amount, oi.seller_net_amount,
+            'SELECT oi.id, oi.item_id, oi.price, oi.commission_rate, oi.commission_amount, oi.seller_net_amount,
                     i.title, i.photo, i.asset_uid, i.cycle_count,
                     su.name AS seller_name,
                     g.assigned_grade,
@@ -179,7 +190,7 @@ $wdStatusMeta = [
     'REJECTED' => ['label' => 'Ditolak (Saldo Kembali)', 'class' => 'status-cancelled'],
 ];
 
-$totalActionableOrders = $kpi['Verify Payment'] + $kpi['Paid'] + $kpi['Packed'] + $pendingWithdrawCount;
+$totalActionableOrders = $kpi['Verify Payment'] + $kpi['Paid'] + $kpi['Packed'] + $kpi['Disputes'] + $pendingWithdrawCount;
 
 include __DIR__ . '/includes/header.php';
 ?>
@@ -214,7 +225,7 @@ include __DIR__ . '/includes/header.php';
             </p>
         </div>
         <div class="admin-fee-pill">
-            <span style="font-size:11px;color:var(--color-gray);display:block;">Komisi Platform (20%)</span>
+            <span style="font-size:11px;color:var(--color-gray);display:block;">Komisi Platform (Bertingkat 9%–18%)</span>
             <strong style="color:var(--color-teal);font-size:16px;">Rp<?= number_format($commissionSettled, 0, ',', '.') ?></strong>
             <span style="font-size:11px;color:var(--color-gray);">
                 (Escrow tertahan: Rp<?= number_format($commissionHeld, 0, ',', '.') ?>)
@@ -223,7 +234,7 @@ include __DIR__ . '/includes/header.php';
     </div>
 
     <!-- KPI Cards -->
-    <div class="qc-kpi-grid mb-3">
+    <div class="qc-kpi-grid mb-3" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));">
         <a href="/admin_orders.php?tab=verify" class="qc-kpi-card <?= $tab === 'verify' ? 'active' : '' ?>">
             <span class="qc-kpi-label">Verifikasi Bukti QRIS</span>
             <span class="qc-kpi-val" style="color:var(--color-amber);"><?= $kpi['Verify Payment'] ?></span>
@@ -235,6 +246,10 @@ include __DIR__ . '/includes/header.php';
         <a href="/admin_orders.php?tab=packed" class="qc-kpi-card <?= $tab === 'packed' ? 'active' : '' ?>">
             <span class="qc-kpi-label">Siap Dikirim (Packed)</span>
             <span class="qc-kpi-val" style="color:#6d28d9;"><?= $kpi['Packed'] ?></span>
+        </a>
+        <a href="/admin_orders.php?tab=disputes" class="qc-kpi-card <?= $tab === 'disputes' ? 'active' : '' ?>">
+            <span class="qc-kpi-label">Komplain &amp; Garansi (Open)</span>
+            <span class="qc-kpi-val" style="color:var(--color-danger);"><?= $kpi['Disputes'] ?></span>
         </a>
         <a href="/admin_orders.php?tab=withdrawals" class="qc-kpi-card <?= $tab === 'withdrawals' ? 'active' : '' ?>">
             <span class="qc-kpi-label">Tarik Saldo Seller (Pending)</span>
@@ -261,6 +276,9 @@ include __DIR__ . '/includes/header.php';
         </a>
         <a href="/admin_orders.php?tab=shipped" class="qc-tab <?= $tab === 'shipped' ? 'active' : '' ?>">
             Dikirim (<?= $kpi['Shipped'] ?>)
+        </a>
+        <a href="/admin_orders.php?tab=disputes" class="qc-tab <?= $tab === 'disputes' ? 'active' : '' ?>">
+            <i class="bi bi-exclamation-octagon"></i> Komplain &amp; Garansi (<?= $kpi['Disputes'] ?>)
         </a>
         <a href="/admin_orders.php?tab=delivered" class="qc-tab <?= $tab === 'delivered' ? 'active' : '' ?>">
             Selesai (<?= $kpi['Delivered'] ?>)
@@ -388,11 +406,13 @@ include __DIR__ . '/includes/header.php';
             <?php foreach ($orders as $order): ?>
                 <?php
                     $orderItemsStmt->execute([(int) $order['id']]);
-                    $orderItems  = $orderItemsStmt->fetchAll();
-                    $css         = $statusClass[$order['status']] ?? 'status-pending';
-                    $escInfo     = $escrowMeta[$order['escrow_status'] ?? 'HELD'] ?? $escrowMeta['HELD'];
-                    $needsVerify = ($order['status'] === 'Pending Payment' && !empty($order['payment_proof']));
-                    $uCode       = (int) ($order['payment_unique_code'] ?? 0);
+                    $orderItems    = $orderItemsStmt->fetchAll();
+                    $css           = $statusClass[$order['status']] ?? 'status-pending';
+                    $escInfo       = $escrowMeta[$order['escrow_status'] ?? 'HELD'] ?? $escrowMeta['HELD'];
+                    $needsVerify   = ($order['status'] === 'Pending Payment' && !empty($order['payment_proof']));
+                    $uCode         = (int) ($order['payment_unique_code'] ?? 0);
+                    $disputeStatus = $order['dispute_status'] ?? 'NONE';
+                    $disputeMeta   = getDisputeStatusMeta($disputeStatus);
                 ?>
                 <div class="order-card" id="admin-order-<?= (int) $order['id'] ?>">
                     <div class="order-card-header">
@@ -405,8 +425,11 @@ include __DIR__ . '/includes/header.php';
                             </div>
                             <div style="font-size:12px;color:var(--color-gray);">
                                 Dibuat: <?= date('d M Y, H:i', strtotime($order['created_at'])) ?>
-                                <?php if (!empty($order['eta'])): ?>
-                                    &bull; ETA: <?= date('d M Y', strtotime($order['eta'])) ?>
+                                <?php if (!empty($order['shipped_at'])): ?>
+                                    &bull; Dikirim: <?= date('d M Y, H:i', strtotime($order['shipped_at'])) ?>
+                                <?php endif; ?>
+                                <?php if (!empty($order['warranty_expires_at']) && $order['status'] === 'Shipped'): ?>
+                                    &bull; Garansi 2&times;24j s.d.: <strong><?= date('d M Y, H:i', strtotime($order['warranty_expires_at'])) ?></strong>
                                 <?php endif; ?>
                                 <?php if (!empty($order['completed_at'])): ?>
                                     &bull; Selesai: <?= date('d M Y, H:i', strtotime($order['completed_at'])) ?>
@@ -414,6 +437,11 @@ include __DIR__ . '/includes/header.php';
                             </div>
                         </div>
                         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                            <?php if ($disputeStatus !== 'NONE'): ?>
+                                <span class="order-status <?= $disputeMeta['class'] ?>" style="font-size:11px;">
+                                    <i class="bi bi-exclamation-octagon-fill"></i> <?= htmlspecialchars($disputeMeta['label']) ?>
+                                </span>
+                            <?php endif; ?>
                             <span class="order-status <?= $escInfo['class'] ?>" style="font-size:11px;">
                                 <i class="bi bi-shield-lock"></i> <?= htmlspecialchars($escInfo['label']) ?>
                             </span>
@@ -422,6 +450,60 @@ include __DIR__ . '/includes/header.php';
                             </span>
                         </div>
                     </div>
+
+                    <?php if ($disputeStatus !== 'NONE'): ?>
+                        <!-- Dispute / Warranty Resolution Panel -->
+                        <div class="admin-dispute-box <?= $disputeStatus === 'OPEN' ? 'is-open' : 'is-resolved' ?>">
+                            <?php if (!empty($order['dispute_proof'])): ?>
+                                <a href="/<?= htmlspecialchars($order['dispute_proof']) ?>" target="_blank" title="Buka foto bukti komplain ukuran penuh">
+                                    <img src="/<?= htmlspecialchars($order['dispute_proof']) ?>" alt="Bukti Komplain" class="payment-proof-thumb">
+                                </a>
+                            <?php endif; ?>
+                            <div style="flex:1;min-width:240px;">
+                                <div style="font-size:13px;font-weight:700;color:<?= $disputeStatus === 'OPEN' ? '#991b1b' : '#0f766e' ?>;margin-bottom:4px;">
+                                    <i class="bi bi-exclamation-octagon-fill"></i>
+                                    Komplain Garansi Uji Fungsi 2&times;24 Jam &mdash; <?= htmlspecialchars($disputeMeta['label']) ?>
+                                </div>
+                                <div style="font-size:13px;color:var(--color-navy);margin-bottom:6px;">
+                                    <strong>Alasan Buyer:</strong> <?= nl2br(htmlspecialchars($order['dispute_reason'] ?? '-')) ?>
+                                </div>
+                                <div style="font-size:12px;color:var(--color-gray);margin-bottom:10px;">
+                                    <?php if (!empty($order['dispute_opened_at'])): ?>
+                                        Diajukan: <?= date('d M Y, H:i', strtotime($order['dispute_opened_at'])) ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($order['dispute_proof'])): ?>
+                                        &bull; <a href="/<?= htmlspecialchars($order['dispute_proof']) ?>" target="_blank" style="font-weight:600;">Lihat Bukti Foto Penuh &rarr;</a>
+                                    <?php endif; ?>
+                                </div>
+
+                                <?php if ($disputeStatus === 'OPEN'): ?>
+                                    <div style="margin-bottom:8px;">
+                                        <textarea class="form-control dispute-resolution-note" rows="2" style="font-size:12px;"
+                                                  placeholder="Catatan hasil investigasi / keputusan Admin QC (wajib, min. 5 karakter)…"></textarea>
+                                    </div>
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                        <button type="button" class="btn btn-danger btn-sm admin-resolve-dispute-btn"
+                                                data-order-id="<?= (int) $order['id'] ?>"
+                                                data-decision="refund">
+                                            <i class="bi bi-arrow-counterclockwise"></i> Setujui Refund &amp; Retur ke QC
+                                        </button>
+                                        <button type="button" class="btn btn-primary btn-sm admin-resolve-dispute-btn"
+                                                data-order-id="<?= (int) $order['id'] ?>"
+                                                data-decision="release">
+                                            <i class="bi bi-patch-check-fill"></i> Tolak Komplain &amp; Cairkan ke Penjual
+                                        </button>
+                                    </div>
+                                <?php else: ?>
+                                    <div style="font-size:12px;color:var(--color-navy);background:rgba(255,255,255,.7);padding:8px 10px;border-radius:6px;">
+                                        <strong>Catatan Resolusi:</strong> <?= htmlspecialchars($order['dispute_resolution_note'] ?? '-') ?>
+                                        <?php if (!empty($order['dispute_resolved_at'])): ?>
+                                            <span style="color:var(--color-gray);"> (<?= date('d M Y, H:i', strtotime($order['dispute_resolved_at'])) ?>)</span>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
 
                     <?php if ($needsVerify): ?>
                         <!-- QRIS Payment Proof Verification Panel -->
@@ -493,8 +575,8 @@ include __DIR__ . '/includes/header.php';
                                     <th colspan="2">Barang &amp; Passport</th>
                                     <th>Seller</th>
                                     <th>Harga</th>
-                                    <th>Fee Platform (20%)</th>
-                                    <th>Net Seller (80%)</th>
+                                    <th>Fee Platform</th>
+                                    <th>Net Seller</th>
                                     <th>Ledger</th>
                                 </tr>
                             </thead>
@@ -504,6 +586,9 @@ include __DIR__ . '/includes/header.php';
                                     $gm = !empty($oi['assigned_grade']) ? getGradeMeta($oi['assigned_grade']) : null;
                                     $pStatus = $oi['payout_status'] ?? 'ESCROW_HELD';
                                     $pCls = $pStatus === 'SETTLED' ? 'status-delivered' : ($pStatus === 'CANCELLED' ? 'status-cancelled' : 'status-pending');
+                                    $rateVal = (float) ($oi['commission_rate'] ?? getCommissionRateForPrice((float) $oi['price']));
+                                    $rateFmt = rtrim(rtrim(number_format($rateVal, 2, '.', ''), '0'), '.');
+                                    $sellerPctFmt = rtrim(rtrim(number_format(100.0 - $rateVal, 2, '.', ''), '0'), '.');
                                 ?>
                                 <tr>
                                     <td style="width:52px;">
@@ -518,17 +603,27 @@ include __DIR__ . '/includes/header.php';
                                         <a href="/item.php?id=<?= (int) $oi['item_id'] ?>" target="_blank" style="font-weight:600;color:var(--color-navy);">
                                             <?= htmlspecialchars($oi['title']) ?>
                                         </a>
-                                        <div style="font-size:11px;color:var(--color-gray);">
+                                        <div style="font-size:11px;color:var(--color-gray);display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
                                             <code><?= htmlspecialchars($oi['asset_uid']) ?></code>
                                             <?php if ($gm): ?>
                                                 <span class="grade-pill <?= $gm['class'] ?>" style="font-size:10px;padding:1px 6px;"><?= htmlspecialchars($gm['short']) ?></span>
                                             <?php endif; ?>
+                                            <a href="/print_passport.php?item_id=<?= (int) $oi['item_id'] ?>" target="_blank"
+                                               style="font-weight:600;color:var(--color-teal);text-decoration:none;">
+                                                <i class="bi bi-qr-code"></i> Cetak Stiker QR
+                                            </a>
                                         </div>
                                     </td>
                                     <td><?= htmlspecialchars($oi['seller_name'] ?? '-') ?></td>
                                     <td style="white-space:nowrap;">Rp<?= number_format((int) $oi['price'], 0, ',', '.') ?></td>
-                                    <td style="white-space:nowrap;color:var(--color-gray);">Rp<?= number_format((float) $oi['commission_amount'], 0, ',', '.') ?></td>
-                                    <td style="white-space:nowrap;font-weight:700;color:var(--color-teal);">Rp<?= number_format((float) $oi['seller_net_amount'], 0, ',', '.') ?></td>
+                                    <td style="white-space:nowrap;color:var(--color-gray);">
+                                        Rp<?= number_format((float) $oi['commission_amount'], 0, ',', '.') ?>
+                                        <small style="display:block;font-size:10px;">(<?= $rateFmt ?>%)</small>
+                                    </td>
+                                    <td style="white-space:nowrap;font-weight:700;color:var(--color-teal);">
+                                        Rp<?= number_format((float) $oi['seller_net_amount'], 0, ',', '.') ?>
+                                        <small style="display:block;font-size:10px;font-weight:500;color:var(--color-gray);">(<?= $sellerPctFmt ?>%)</small>
+                                    </td>
                                     <td>
                                         <span class="order-status <?= $pCls ?>" style="font-size:10px;padding:2px 8px;">
                                             <?= htmlspecialchars($pStatus) ?>
@@ -763,6 +858,57 @@ document.addEventListener('click', async function (e) {
     } catch {
         showToast('Koneksi error.', 'error');
         btn.disabled = false;
+    }
+});
+
+// 5. Admin Resolve Warranty Dispute (Refund vs Release Escrow)
+document.addEventListener('click', async function (e) {
+    const btn = e.target.closest('.admin-resolve-dispute-btn');
+    if (!btn) return;
+
+    const orderId  = parseInt(btn.dataset.orderId, 10);
+    const decision = btn.dataset.decision;
+    const box      = btn.closest('.admin-dispute-box');
+    const note     = box?.querySelector('.dispute-resolution-note')?.value.trim() || '';
+
+    if (note.length < 5) {
+        showToast('Isi catatan resolusi komplain minimal 5 karakter.', 'error');
+        return;
+    }
+
+    const confirmMsg = decision === 'refund'
+        ? 'Setujui komplain ini untuk Refund? Pesanan akan dibatalkan (Escrow REFUNDED) dan barang dikembalikan ke antrean IN_QC.'
+        : 'Tolak komplain ini dan cairkan dana Escrow ke Wallet Seller (status menjadi Delivered)?';
+    if (!confirm(confirmMsg)) return;
+
+    btn.disabled = true;
+    const prevHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Memproses…';
+
+    try {
+        const res = await fetch('/api/order_action.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'resolve_dispute',
+                order_id: orderId,
+                decision: decision,
+                resolution_note: note
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(data.message);
+            setTimeout(() => window.location.reload(), 900);
+        } else {
+            showToast(data.message || 'Gagal memproses resolusi komplain.', 'error');
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+        }
+    } catch {
+        showToast('Koneksi error.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
     }
 });
 </script>

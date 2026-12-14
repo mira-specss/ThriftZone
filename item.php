@@ -12,7 +12,8 @@ session_start();
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/includes/v2_helpers.php';
 
-$itemId = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+$itemId  = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+$itemUid = trim((string) ($_GET['uid'] ?? ''));
 
 $item       = null;
 $defectPins = [];
@@ -23,25 +24,10 @@ try {
     $db     = getDB();
     $viewer = getCurrentUser($db);
 
-    $stmt = $db->prepare(
-        'SELECT i.*, c.name AS category_name,
-                u.name AS seller_name, u.avatar AS seller_avatar,
-                u.city AS seller_city, u.eco_level AS seller_eco_level,
-                g.color_score, g.stitching_score, g.stain_score, g.tag_completeness_score,
-                g.total_score, g.assigned_grade, g.actual_width_cm, g.actual_length_cm,
-                g.qc_summary, g.graded_at,
-                qcu.name AS qc_inspector_name
-         FROM items i
-         JOIN categories c ON c.id = i.category_id
-         JOIN users u ON u.id = i.user_id
-         LEFT JOIN item_qc_gradings g ON g.item_id = i.id
-         LEFT JOIN users qcu ON qcu.id = g.qc_by
-         WHERE i.id = ?'
-    );
-    $stmt->execute([$itemId]);
-    $item = $stmt->fetch() ?: null;
+    $item = findItemByIdOrUid($db, $itemId, $itemUid);
 
     if ($item) {
+        $itemId    = (int) $item['id'];
         $isOwner   = $viewer && ((int) $viewer['id'] === (int) $item['user_id']);
         $isAdminQc = $viewer && ($viewer['role'] === 'admin_qc');
         $isPublic  = in_array($item['consignment_status'], ['LISTED', 'SOLD'], true);
@@ -228,7 +214,16 @@ include __DIR__ . '/includes/header.php';
 
         <!-- Digital Product Passport + Meta -->
         <div class="passport-meta-box">
-            <span><i class="bi bi-qr-code"></i> Product Passport: <code><?= htmlspecialchars($item['asset_uid']) ?></code></span>
+            <span>
+                <i class="bi bi-qr-code"></i> Product Passport: <code><?= htmlspecialchars($item['asset_uid']) ?></code>
+                <span class="qc-lane-badge <?= getQcLaneMeta((int) $item['category_id'])['badge_class'] ?>" style="margin-left:6px;">
+                    <?= htmlspecialchars(getQcLaneMeta((int) $item['category_id'])['label']) ?>
+                </span>
+            </span>
+            <span>
+                <i class="bi bi-shield-check" style="color:var(--color-teal);"></i>
+                Dilindungi <strong>Garansi Uji Fungsi 2&times;24 Jam</strong> &amp; Escrow ThriftZone
+            </span>
             <?php if ($hasGrading && (float) ($item['actual_width_cm'] ?? 0) > 0 && (float) ($item['actual_length_cm'] ?? 0) > 0): ?>
                 <span>
                     <i class="bi bi-rulers" style="color:var(--color-teal)"></i>

@@ -139,13 +139,20 @@ if ($isPublicMode) {
                         </span>
                     </div>
                 </div>
-                <?php if (!$isSelf): ?>
-                    <div class="profile-hero-actions">
+                <div class="profile-hero-actions">
+                    <?php if (!$isSelf): ?>
                         <a href="/chat.php?to=<?= (int) $seller['id'] ?>" class="btn btn-primary btn-sm">
                             <i class="bi bi-chat-dots-fill"></i> Chat Penjual
                         </a>
-                    </div>
-                <?php endif; ?>
+                    <?php endif; ?>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm copy-store-link-btn"
+                        data-copy-path="/profile.php?id=<?= (int) $seller['id'] ?>"
+                    >
+                        <i class="bi bi-share-fill"></i> Salin Link Etalase
+                    </button>
+                </div>
             </div>
 
             <div class="profile-stats-strip">
@@ -467,16 +474,17 @@ try {
     $listStmt = $db->prepare(
         "SELECT i.id, i.title, i.price, i.photo, i.asset_uid, i.cycle_count,
                 i.consignment_status, i.is_sold, i.created_at,
-                ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift, ci.warehouse_notes,
+                ci.courier_name, ci.tracking_number, ci.inbound_status, ci.is_rethrift,
+                ci.warehouse_notes, ci.rejection_reason_code,
                 g.assigned_grade, g.total_score,
                 ord.order_id, ord.order_status, ord.escrow_status,
-                ord.seller_net_amount, ord.payout_status
+                ord.commission_rate, ord.seller_net_amount, ord.payout_status
          FROM items i
          LEFT JOIN consignment_inbounds ci ON ci.item_id = i.id
          LEFT JOIN item_qc_gradings g ON g.item_id = i.id
          LEFT JOIN LATERAL (
              SELECT o.id AS order_id, o.status AS order_status, o.escrow_status,
-                    oi.seller_net_amount, pl.payout_status
+                    oi.commission_rate, oi.seller_net_amount, pl.payout_status
              FROM order_items oi
              JOIN orders o ON o.id = oi.order_id
              LEFT JOIN payout_ledger pl ON pl.order_item_id = oi.id
@@ -513,6 +521,7 @@ $adminOverview = [
     'paid'                  => 0,
     'packed'                => 0,
     'shipped'               => 0,
+    'open_disputes'         => 0,
     'pending_withdraw_cnt'  => 0,
     'pending_withdraw_sum'  => 0.0,
     'platform_fee_settled'  => 0.0,
@@ -520,8 +529,10 @@ $adminOverview = [
     'recent_qc_queue'       => [],
     'recent_order_queue'    => [],
 ];
+$startupKpis = null;
 
 if ($isAdminUser) {
+    $startupKpis = getStartupAdminKpis($db);
     try {
         foreach ($db->query('SELECT consignment_status, COUNT(*) AS cnt FROM items GROUP BY consignment_status')->fetchAll() as $r) {
             match ($r['consignment_status']) {
@@ -535,6 +546,10 @@ if ($isAdminUser) {
 
         $adminOverview['verify_payment'] = (int) $db->query(
             "SELECT COUNT(*) FROM orders WHERE status = 'Pending Payment' AND payment_proof IS NOT NULL"
+        )->fetchColumn();
+
+        $adminOverview['open_disputes'] = (int) $db->query(
+            "SELECT COUNT(*) FROM orders WHERE dispute_status = 'OPEN'"
         )->fetchColumn();
 
         foreach ($db->query("SELECT status, COUNT(*) AS cnt FROM orders WHERE status IN ('Paid','Packed','Shipped') GROUP BY status")->fetchAll() as $r) {
@@ -588,7 +603,8 @@ if ($isAdminUser) {
 
 $totalAdminQueue = $adminOverview['pending_inbound'] + $adminOverview['in_qc']
                  + $adminOverview['verify_payment'] + $adminOverview['paid']
-                 + $adminOverview['packed'] + $adminOverview['pending_withdraw_cnt'];
+                 + $adminOverview['packed'] + $adminOverview['open_disputes']
+                 + $adminOverview['pending_withdraw_cnt'];
 
 $pageTitle = 'Profil Saya';
 include __DIR__ . '/includes/header.php';
@@ -696,7 +712,7 @@ include __DIR__ . '/includes/header.php';
                     <strong style="color:var(--color-amber);"><?= $totalAdminQueue ?></strong>
                     <small>
                         <?= $adminOverview['pending_inbound'] + $adminOverview['in_qc'] ?> QC
-                        &bull; <?= $adminOverview['verify_payment'] + $adminOverview['paid'] + $adminOverview['packed'] + $adminOverview['pending_withdraw_cnt'] ?> Order/Payout
+                        &bull; <?= $adminOverview['verify_payment'] + $adminOverview['paid'] + $adminOverview['packed'] + $adminOverview['open_disputes'] + $adminOverview['pending_withdraw_cnt'] ?> Order/Payout
                     </small>
                 </a>
             <?php else: ?>
@@ -739,9 +755,18 @@ include __DIR__ . '/includes/header.php';
                     Pantau status pengiriman inbound, hasil Official QC Grading, hingga pencairan Escrow ke Wallet.
                 </p>
             </div>
-            <a href="/sell.php" class="btn btn-primary btn-sm">
-                <i class="bi bi-plus-circle"></i> Titip Jual Barang Baru
-            </a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button
+                    type="button"
+                    class="btn btn-secondary btn-sm copy-store-link-btn"
+                    data-copy-path="/profile.php?id=<?= $userId ?>"
+                >
+                    <i class="bi bi-share-fill"></i> Salin Link Etalase
+                </button>
+                <a href="/sell.php" class="btn btn-primary btn-sm">
+                    <i class="bi bi-plus-circle"></i> Titip Jual Barang Baru
+                </a>
+            </div>
         </div>
 
         <!-- Status Sub-Filters -->
@@ -817,9 +842,15 @@ include __DIR__ . '/includes/header.php';
                                         <span class="badge-rethrift">Re-Thrift</span>
                                     <?php endif; ?>
                                 </div>
-                                <?php if (!empty($row['warehouse_notes'])): ?>
+                                <?php if (!empty($row['rejection_reason_code']) || !empty($row['warehouse_notes'])): ?>
                                     <div style="font-size:12px;color:#991b1b;margin-top:4px;">
-                                        <i class="bi bi-chat-left-text"></i> Catatan QC: <?= htmlspecialchars($row['warehouse_notes']) ?>
+                                        <i class="bi bi-chat-left-text"></i>
+                                        <?php if (!empty($row['rejection_reason_code'])): ?>
+                                            <strong><?= htmlspecialchars(getRejectionReasonLabel($row['rejection_reason_code'])) ?></strong><?= !empty($row['warehouse_notes']) ? ' — ' : '' ?>
+                                        <?php else: ?>
+                                            Catatan QC:
+                                        <?php endif; ?>
+                                        <?= htmlspecialchars($row['warehouse_notes'] ?? '') ?>
                                     </div>
                                 <?php endif; ?>
                             </td>
@@ -864,11 +895,15 @@ include __DIR__ . '/includes/header.php';
                                             'Delivered'       => 'Selesai Diterima Buyer',
                                             default           => $row['order_status'],
                                         };
-                                        $netAmt    = (float) ($row['seller_net_amount'] ?? ($row['price'] * 0.8));
-                                        $isSettled = (($row['payout_status'] ?? '') === 'SETTLED' || ($row['escrow_status'] ?? '') === 'RELEASED');
+                                        $fallbackSplit = calculateCommissionSplit((int) $row['price']);
+                                        $netAmt        = (float) ($row['seller_net_amount'] ?? $fallbackSplit['seller_net_amount']);
+                                        $rateApplied   = (float) ($row['commission_rate'] ?? $fallbackSplit['commission_rate']);
+                                        $rateLabel     = rtrim(rtrim(number_format($rateApplied, 2, '.', ''), '0'), '.');
+                                        $isSettled     = (($row['payout_status'] ?? '') === 'SETTLED' || ($row['escrow_status'] ?? '') === 'RELEASED');
                                     ?>
                                     <div style="font-weight:600;color:var(--color-navy);">
                                         Order #<?= str_pad((string) $row['order_id'], 6, '0', STR_PAD_LEFT) ?>
+                                        <small style="font-weight:500;color:var(--color-gray);">(Fee <?= $rateLabel ?>%)</small>
                                     </div>
                                     <div style="color:var(--color-gray);margin-bottom:3px;"><?= htmlspecialchars($ordLabel) ?></div>
                                     <?php if ($isSettled): ?>
@@ -908,12 +943,48 @@ include __DIR__ . '/includes/header.php';
                 </p>
             </div>
             <div class="admin-fee-pill">
-                <span style="font-size:11px;color:var(--color-gray);display:block;">Komisi Platform Settled (20%)</span>
+                <span style="font-size:11px;color:var(--color-gray);display:block;">Komisi Platform Settled (Bertingkat 9%–18%)</span>
                 <strong style="color:var(--color-teal);font-size:17px;">
                     Rp<?= number_format($adminOverview['platform_fee_settled'], 0, ',', '.') ?>
                 </strong>
             </div>
         </div>
+
+        <!-- Startup Live KPI Dashboard (PostgreSQL 15) -->
+        <?php if ($startupKpis !== null): ?>
+        <div class="startup-kpi-grid mb-3">
+            <div class="startup-kpi-card">
+                <div class="startup-kpi-label"><i class="bi bi-graph-up-arrow" style="color:var(--color-teal);"></i> Blended AOV</div>
+                <div class="startup-kpi-val">Rp<?= number_format((float) $startupKpis['blended_aov'], 0, ',', '.') ?></div>
+                <div class="startup-kpi-sub">
+                    <?= (int) $startupKpis['valid_orders_count'] ?> transaksi valid &bull; Target Rp180.000
+                </div>
+            </div>
+            <div class="startup-kpi-card">
+                <div class="startup-kpi-label"><i class="bi bi-percent" style="color:#2563eb;"></i> Blended Take Rate</div>
+                <div class="startup-kpi-val" style="color:#1d4ed8;"><?= number_format((float) $startupKpis['blended_take_rate'], 2, ',', '.') ?>%</div>
+                <div class="startup-kpi-sub">
+                    Komisi tertimbang 18% / 13% / 9% &bull; Target 15%
+                </div>
+            </div>
+            <div class="startup-kpi-card">
+                <div class="startup-kpi-label"><i class="bi bi-shield-x" style="color:var(--color-danger);"></i> QC Rejection Rate</div>
+                <div class="startup-kpi-val" style="color:<?= $startupKpis['qc_rejection_rate'] > 20 ? 'var(--color-danger)' : 'var(--color-navy)' ?>;">
+                    <?= number_format((float) $startupKpis['qc_rejection_rate'], 2, ',', '.') ?>%
+                </div>
+                <div class="startup-kpi-sub">
+                    <?= (int) $startupKpis['qc_returned_count'] ?> ditolak dari <?= (int) $startupKpis['qc_completed_count'] ?> selesai QC
+                </div>
+            </div>
+            <div class="startup-kpi-card">
+                <div class="startup-kpi-label"><i class="bi bi-arrow-repeat" style="color:#0f766e;"></i> Re-Thrift Conversion</div>
+                <div class="startup-kpi-val" style="color:var(--color-teal);"><?= number_format((float) $startupKpis['rethrift_conversion_rate'], 2, ',', '.') ?>%</div>
+                <div class="startup-kpi-sub">
+                    <?= (int) $startupKpis['rethrift_converted_count'] ?> dari <?= (int) $startupKpis['wardrobe_total_count'] ?> item Digital Wardrobe
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
 
         <div class="admin-hub-cards">
             <!-- Card A: QC Warehouse Hub -->
@@ -954,7 +1025,7 @@ include __DIR__ . '/includes/header.php';
                         <div class="admin-queue-title">Antrean QC Terbaru</div>
                         <?php foreach ($adminOverview['recent_qc_queue'] as $qItem): ?>
                             <?php $qMeta = getConsignmentStatusMeta($qItem['consignment_status']); ?>
-                            <a href="/qc_dashboard.php?item_id=<?= (int) $qItem['id'] ?>" class="admin-queue-row">
+                            <a href="/qc_dashboard.php?inspect=<?= (int) $qItem['id'] ?>" class="admin-queue-row">
                                 <img
                                     src="/<?= htmlspecialchars($qItem['photo']) ?>"
                                     alt="<?= htmlspecialchars($qItem['title']) ?>"
@@ -1055,6 +1126,11 @@ include __DIR__ . '/includes/header.php';
                     <a href="/admin_orders.php" class="btn btn-primary" style="flex:1;">
                         <i class="bi bi-truck"></i> Buka Order &amp; QRIS Hub
                     </a>
+                    <?php if ($adminOverview['open_disputes'] > 0): ?>
+                        <a href="/admin_orders.php?tab=disputes" class="btn btn-danger">
+                            Komplain (<?= $adminOverview['open_disputes'] ?>)
+                        </a>
+                    <?php endif; ?>
                     <?php if ($adminOverview['pending_withdraw_cnt'] > 0): ?>
                         <a href="/admin_orders.php?tab=withdrawals" class="btn btn-secondary">
                             Tarik Saldo (<?= $adminOverview['pending_withdraw_cnt'] ?>)

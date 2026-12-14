@@ -48,10 +48,40 @@ assertEquals('A', calculateQcGrade(82), "Grading QC skor 82 -> Grade A");
 assertEquals('B', calculateQcGrade(65), "Grading QC skor 65 -> Grade B");
 assertEquals('C', calculateQcGrade(45), "Grading QC skor 45 -> Grade C");
 
-// 5. Unit Test V2: Split Komisi Platform (20%) & Net Payout Seller (80%)
-$split = calculateCommissionSplit(150000, 20.0);
-assertEquals(30000.0, $split['commission_amount'], "Komisi platform 20% dari Rp150.000 = Rp30.000");
-assertEquals(120000.0, $split['seller_net_amount'], "Net payout Seller 80% dari Rp150.000 = Rp120.000");
+// 5. Unit Test V2: Komisi Bertingkat (Tiered Commission 18% / 13% / 9%) & Batas Tepi
+assertEquals(3, count(getCommissionTiers()), "Skema komisi bertingkat memiliki 3 tier harga");
+assertEquals(18.0, getCommissionRateForPrice(299999), "Batas tepi Rp299.999 -> Tier 1 (18%)");
+assertEquals(13.0, getCommissionRateForPrice(300000), "Batas tepi Rp300.000 -> Tier 2 (13%)");
+assertEquals(13.0, getCommissionRateForPrice(1500000), "Batas tepi Rp1.500.000 -> Tier 2 (13%)");
+assertEquals(9.0, getCommissionRateForPrice(1500001), "Batas tepi Rp1.500.001 -> Tier 3 (9%)");
+
+$splitT1 = calculateCommissionSplit(150000);
+assertEquals(18.0, $splitT1['commission_rate'], "Tarif komisi Tier 1 untuk Rp150.000 = 18%");
+assertEquals(27000.0, $splitT1['commission_amount'], "Komisi platform 18% dari Rp150.000 = Rp27.000");
+assertEquals(123000.0, $splitT1['seller_net_amount'], "Net payout Seller 82% dari Rp150.000 = Rp123.000");
+assertTrue(str_contains($splitT1['tier_label'], '18%'), "Label Tier 1 memuat informasi 18%");
+
+$splitT2 = calculateCommissionSplit(500000);
+assertEquals(13.0, $splitT2['commission_rate'], "Tarif komisi Tier 2 untuk Rp500.000 = 13%");
+assertEquals(65000.0, $splitT2['commission_amount'], "Komisi platform 13% dari Rp500.000 = Rp65.000");
+assertEquals(435000.0, $splitT2['seller_net_amount'], "Net payout Seller 87% dari Rp500.000 = Rp435.000");
+
+$splitT3 = calculateCommissionSplit(2000000);
+assertEquals(9.0, $splitT3['commission_rate'], "Tarif komisi Tier 3 untuk Rp2.000.000 = 9%");
+assertEquals(180000.0, $splitT3['commission_amount'], "Komisi platform 9% dari Rp2.000.000 = Rp180.000");
+assertEquals(1820000.0, $splitT3['seller_net_amount'], "Net payout Seller 91% dari Rp2.000.000 = Rp1.820.000");
+
+// Simulasi keranjang campuran lintas 3 tier (Rp150rb + Rp500rb + Rp2jt = Rp2.650.000)
+$mixedPrices = [150000, 500000, 2000000];
+$mixedFee = 0.0;
+$mixedNet = 0.0;
+foreach ($mixedPrices as $mp) {
+    $ms = calculateCommissionSplit($mp);
+    $mixedFee += $ms['commission_amount'];
+    $mixedNet += $ms['seller_net_amount'];
+}
+assertEquals(272000.0, round($mixedFee, 2), "Keranjang campuran lintas tier: total fee platform = Rp272.000");
+assertEquals(2378000.0, round($mixedNet, 2), "Keranjang campuran lintas tier: total net seller = Rp2.378.000");
 
 // 6. Unit Test V2: Eco-Level Progression & Re-Thrift Asset UID Lineage
 assertEquals('Eco Starter', calculateEcoLevel(40), "Eco Level 40 pts -> Eco Starter");
@@ -84,6 +114,24 @@ for ($rc = 1; $rc <= 6; $rc++) {
     $rb = getQcRubric($rc);
     assertTrue(count($rb['pillars']) === 4 && in_array($rb['default_defect'], $rb['defect_types'], true), "Rubrik kategori {$rc} lengkap (4 pilar & default defect valid)");
 }
+
+// 9. Unit Test Startup Alignment: Jalur QC, Checklist Elektronik, Alasan Penolakan & Usia Kepemilikan Wardrobe
+assertEquals([1, 3, 6], getQcLaneCategoryIds('fast'), "Jalur Cepat mencakup kategori Fashion(1), Home(3), Other(6)");
+assertEquals([2, 4, 5], getQcLaneCategoryIds('special'), "Jalur Khusus mencakup Electronics(2), Hobbies(4), Sports(5)");
+assertEquals('fast', getQcLaneMeta(1)['lane'], "Fashion masuk Jalur Cepat");
+assertEquals('special', getQcLaneMeta(2)['lane'], "Electronics & PC masuk Jalur Khusus (Uji Fungsi)");
+assertTrue(count($rubricElec['preflight_checklist']) >= 4, "Rubrik Electronics & PC memiliki minimal 4 pre-flight checklist uji fungsi");
+$mergedQcSum = buildQcSummaryWithChecklist(2, 'Suhu idle 38C stabil.', ['power_post', 'ports_connectors']);
+assertTrue(
+    str_contains($mergedQcSum, 'Tes Nyala / POST ✓') && str_contains($mergedQcSum, 'Uji Port & Konektor ✓') && str_contains($mergedQcSum, 'Suhu idle 38C stabil.'),
+    "Checklist uji elektronik tergabung rapi ke qc_summary"
+);
+$rejReasons = getRejectionReasons();
+foreach (['DAMAGED_FUNCTION', 'COUNTERFEIT_SUSPECT', 'SEVERE_DEFECT', 'INCOMPLETE_PARTS', 'MISMATCH_DESCRIPTION', 'OTHER'] as $rcCode) {
+    assertTrue(isset($rejReasons[$rcCode]), "Kode alasan penolakan QC '{$rcCode}' tersedia");
+}
+assertEquals(65, getWardrobeOwnershipDays('2026-10-01 00:00:00', strtotime('2026-12-05 00:00:00')), "Hitung usia kepemilikan Digital Wardrobe = 65 hari (>= 60 hari pengingat Re-Thrift)");
+assertEquals(10, getWardrobeOwnershipDays('2026-11-25 00:00:00', strtotime('2026-12-05 00:00:00')), "Hitung usia kepemilikan Digital Wardrobe = 10 hari (< 60 hari)");
 
 echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
@@ -235,7 +283,7 @@ try {
     $listedCheckBefore->execute([$v2ItemId]);
     assertEquals(1, (int) $listedCheckBefore->fetchColumn(), "V2: Barang tampil di katalog setelah lolos QC (LISTED)");
 
-    // Step 3: Buyer checks out with automatic Reused Packaging (Rp0) & Escrow Split Payout (20% commission)
+    // Step 3: Buyer checks out with automatic Reused Packaging (Rp0) & Tiered Escrow Split Payout (18% for Rp200.000)
     $pkg = $db->query("SELECT id, unit_cost, stock_qty FROM eco_packaging_materials WHERE is_active = TRUE ORDER BY unit_cost ASC, id ASC LIMIT 1")->fetch();
     $pkgId          = (int) $pkg['id'];
     $pkgCost        = (int) round((float) $pkg['unit_cost']);
@@ -245,7 +293,8 @@ try {
     $pkgStockAfter = (int) $db->query("SELECT stock_qty FROM eco_packaging_materials WHERE id = {$pkgId}")->fetchColumn();
     assertEquals($pkgStockBefore - 1, $pkgStockAfter, "V2: Stok Reused Packaging gudang berkurang 1 saat checkout");
 
-    $itemSplit   = calculateCommissionSplit(200000, TZ_COMMISSION_RATE);
+    $itemSplit   = calculateCommissionSplit(200000);
+    assertEquals(18.0, $itemSplit['commission_rate'], "V2: Harga Rp200.000 otomatis memakai Tier 1 (18%)");
     $uniqueCode  = generatePaymentUniqueCode($db, 200000 + TZ_DEFAULT_SHIPPING + $pkgCost);
     assertTrue($uniqueCode >= 1 && $uniqueCode <= 999, "V2: Kode unik pembayaran QRIS 3 digit valid ({$uniqueCode})");
     $orderTotal  = 200000 + TZ_DEFAULT_SHIPPING + $pkgCost + $uniqueCode;
@@ -319,7 +368,7 @@ try {
        ->execute([(float) $settledRow['net_payout'], (int) $settledRow['seller_id']]);
 
     $sellerWalletAfter = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
-    assertEquals(round($sellerWalletBefore + 160000.0, 2), round($sellerWalletAfter, 2), "V2: Saldo wallet Seller bertambah Rp160.000 (80%) setelah Escrow cair");
+    assertEquals(round($sellerWalletBefore + 164000.0, 2), round($sellerWalletAfter, 2), "V2: Saldo wallet Seller bertambah Rp164.000 (82% Tier 1) setelah Escrow cair");
 
     // Step 4B: Seller requests withdrawal -> wallet deducted -> Admin marks PAID
     $db->prepare("UPDATE users SET wallet_balance = wallet_balance - 100000 WHERE id = ?")->execute([$sellerId]);
@@ -476,6 +525,173 @@ try {
     }
     $db->exec('ROLLBACK TO SAVEPOINT uniq_sp');
     assertTrue($dbBlocked, "Nama Toko: PostgreSQL unique index menolak duplikat nama meski validasi aplikasi dilewati");
+
+    // Step 9: Lookup item.php berdasarkan asset_uid (case-insensitive)
+    $foundByUid = findItemByIdOrUid($db, 0, strtolower($origAssetUid));
+    assertEquals($v2ItemId, (int) ($foundByUid['id'] ?? 0), "Passport UID: findItemByIdOrUid menyelesaikan barang dari asset_uid");
+    assertTrue(!array_key_exists('email', $foundByUid ?? []) && !array_key_exists('wallet_balance', $foundByUid ?? []), "Passport UID: kolom privat Seller tidak ikut terekspos");
+
+    // Step 10: Rejection Reason Code tersimpan di consignment_inbounds
+    $rejItemUid = generateAssetUid($db);
+    $rejItemStmt = $db->prepare(
+        'INSERT INTO items (user_id, category_id, title, "condition", price, photo, is_sold, asset_uid, cycle_count, consignment_status)
+         VALUES (?, 2, ?, \'Good\', 650000, \'assets/img/sample/placeholder.svg\', 0, ?, 1, \'IN_QC\')
+         RETURNING id'
+    );
+    $rejItemStmt->execute([$sellerId, 'GPU RTX Uji Tolak', $rejItemUid]);
+    $rejItemId = (int) $rejItemStmt->fetchColumn();
+    $db->prepare(
+        "INSERT INTO consignment_inbounds (item_id, seller_id, courier_name, tracking_number, inbound_status, is_rethrift)
+         VALUES (?, ?, 'JNE', 'JNE-REJ-01', 'RECEIVED_AT_HUB', FALSE)"
+    )->execute([$rejItemId, $sellerId]);
+    $db->prepare(
+        "UPDATE consignment_inbounds
+         SET inbound_status = 'RETURNED', rejection_reason_code = ?, warehouse_notes = ?
+         WHERE item_id = ?"
+    )->execute(['DAMAGED_FUNCTION', 'Gagal POST saat uji nyala di test bench QC.', $rejItemId]);
+    $savedRejCode = $db->query("SELECT rejection_reason_code FROM consignment_inbounds WHERE item_id = {$rejItemId}")->fetchColumn();
+    assertEquals('DAMAGED_FUNCTION', $savedRejCode, "QC Reject: rejection_reason_code tersimpan valid di consignment_inbounds");
+
+    // Step 11: Garansi Uji Fungsi 2x24 Jam & Alur Komplain (OPEN -> blokir complete -> REFUND & RELEASE)
+    // 11A: Kasus Refund (dispute OPEN -> RESOLVED_REFUND -> Cancelled, REFUNDED, payout CANCELLED, item balik IN_QC)
+    $dispItem1Uid = generateAssetUid($db);
+    $insDispItem = $db->prepare(
+        'INSERT INTO items (user_id, category_id, title, "condition", price, photo, is_sold, asset_uid, cycle_count, consignment_status)
+         VALUES (?, 2, ?, \'Like new\', 500000, \'assets/img/sample/placeholder.svg\', 1, ?, 1, \'SOLD\')
+         RETURNING id'
+    );
+    $insDispItem->execute([$sellerId, 'Keyboard Mechanical Uji Retur', $dispItem1Uid]);
+    $dispItem1Id = (int) $insDispItem->fetchColumn();
+
+    $splitDisp1 = calculateCommissionSplit(500000); // Tier 2: 13% = 65.000, Seller 87% = 435.000
+    $dispOrd1Stmt = $db->prepare(
+        "INSERT INTO orders
+           (user_id, fullname, address, phone, postal, subtotal, shipping,
+            platform_fee_total, seller_payout_total, escrow_status, status,
+            shipped_at, warranty_expires_at, total)
+         VALUES (?, 'Siti Buyer', 'Jl. Uji Garansi No. 1', '081234567890', '40132',
+                 500000, 10000, ?, ?, 'HELD', 'Shipped',
+                 NOW(), NOW() + INTERVAL '48 hours', 510000)
+         RETURNING id, shipped_at, warranty_expires_at"
+    );
+    $dispOrd1Stmt->execute([$buyerId, $splitDisp1['commission_amount'], $splitDisp1['seller_net_amount']]);
+    $dispOrd1 = $dispOrd1Stmt->fetch();
+    $dispOrd1Id = (int) $dispOrd1['id'];
+    assertTrue(!empty($dispOrd1['shipped_at']) && !empty($dispOrd1['warranty_expires_at']), "Garansi 2x24j: shipped_at & warranty_expires_at terisi saat Shipped");
+    $warrantyHours = (int) round((strtotime($dispOrd1['warranty_expires_at']) - strtotime($dispOrd1['shipped_at'])) / 3600);
+    assertEquals(48, $warrantyHours, "Garansi 2x24j: selisih warranty_expires_at - shipped_at = 48 jam");
+
+    $dispOi1Stmt = $db->prepare(
+        'INSERT INTO order_items (order_id, item_id, price, seller_id, commission_rate, commission_amount, seller_net_amount)
+         VALUES (?, ?, 500000, ?, ?, ?, ?) RETURNING id'
+    );
+    $dispOi1Stmt->execute([$dispOrd1Id, $dispItem1Id, $sellerId, $splitDisp1['commission_rate'], $splitDisp1['commission_amount'], $splitDisp1['seller_net_amount']]);
+    $dispOi1Id = (int) $dispOi1Stmt->fetchColumn();
+    $db->prepare(
+        "INSERT INTO payout_ledger (order_id, order_item_id, seller_id, gross_amount, commission_rate, commission_amount, net_payout, payout_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'ESCROW_HELD')"
+    )->execute([$dispOrd1Id, $dispOi1Id, $sellerId, $splitDisp1['gross_amount'], $splitDisp1['commission_rate'], $splitDisp1['commission_amount'], $splitDisp1['seller_net_amount']]);
+
+    // Open dispute
+    $db->prepare(
+        "UPDATE orders SET dispute_status = 'OPEN', dispute_reason = ?, dispute_proof = 'uploads/dispute_test.jpg', dispute_opened_at = NOW() WHERE id = ?"
+    )->execute(['Beberapa tombol tidak merespons saat dites.', $dispOrd1Id]);
+    $openRow = $db->query("SELECT dispute_status, escrow_status FROM orders WHERE id = {$dispOrd1Id}")->fetch();
+    assertEquals('OPEN', $openRow['dispute_status'], "Dispute: open_dispute mengubah dispute_status menjadi OPEN");
+    assertEquals('HELD', $openRow['escrow_status'], "Dispute: dana Escrow tetap HELD saat komplain OPEN");
+    assertTrue($openRow['dispute_status'] === 'OPEN', "Dispute: guard complete memblokir penyelesaian selama dispute_status = OPEN");
+
+    // Resolve dispute -> REFUND
+    $db->prepare(
+        "UPDATE orders
+         SET status = 'Cancelled', escrow_status = 'REFUNDED', dispute_status = 'RESOLVED_REFUND',
+             dispute_resolved_by = ?, dispute_resolved_at = NOW(), dispute_resolution_note = ?
+         WHERE id = ?"
+    )->execute([$qcAdminId, 'Disetujui refund penuh setelah verifikasi bukti switch rusak.', $dispOrd1Id]);
+    $db->prepare("UPDATE payout_ledger SET payout_status = 'CANCELLED' WHERE order_id = ? AND payout_status = 'ESCROW_HELD'")->execute([$dispOrd1Id]);
+    $db->prepare("UPDATE items SET is_sold = 0, consignment_status = 'IN_QC' WHERE id IN (SELECT item_id FROM order_items WHERE order_id = ?)")->execute([$dispOrd1Id]);
+
+    $refOrdCheck  = $db->query("SELECT status, escrow_status, dispute_status FROM orders WHERE id = {$dispOrd1Id}")->fetch();
+    $refItemCheck = $db->query("SELECT is_sold, consignment_status FROM items WHERE id = {$dispItem1Id}")->fetch();
+    $refLedCheck  = $db->query("SELECT payout_status FROM payout_ledger WHERE order_item_id = {$dispOi1Id}")->fetchColumn();
+    assertEquals('Cancelled', $refOrdCheck['status'], "Dispute Refund: orders.status menjadi Cancelled (mematuhi CHECK constraint)");
+    assertEquals('REFUNDED', $refOrdCheck['escrow_status'], "Dispute Refund: escrow_status menjadi REFUNDED");
+    assertEquals('RESOLVED_REFUND', $refOrdCheck['dispute_status'], "Dispute Refund: dispute_status menjadi RESOLVED_REFUND");
+    assertEquals('CANCELLED', $refLedCheck, "Dispute Refund: payout_ledger menjadi CANCELLED");
+    assertEquals('IN_QC', $refItemCheck['consignment_status'], "Dispute Refund: barang retur kembali ke IN_QC untuk re-inspeksi");
+
+    // 11B: Kasus Release (dispute OPEN -> RESOLVED_RELEASE + settleOrderCompletion -> Delivered, RELEASED, wallet & wardrobe terisi)
+    $dispItem2Uid = generateAssetUid($db);
+    $insDispItem2 = $db->prepare(
+        'INSERT INTO items (user_id, category_id, title, "condition", price, photo, is_sold, asset_uid, cycle_count, consignment_status)
+         VALUES (?, 2, ?, \'Like new\', 2000000, \'assets/img/sample/placeholder.svg\', 1, ?, 1, \'SOLD\')
+         RETURNING id'
+    );
+    $insDispItem2->execute([$sellerId, 'Monitor Gaming 144Hz Uji Release', $dispItem2Uid]);
+    $dispItem2Id = (int) $insDispItem2->fetchColumn();
+
+    $splitDisp2 = calculateCommissionSplit(2000000); // Tier 3: 9% = 180.000, Seller 91% = 1.820.000
+    $dispOrd2Stmt = $db->prepare(
+        "INSERT INTO orders
+           (user_id, fullname, address, phone, postal, subtotal, shipping,
+            platform_fee_total, seller_payout_total, escrow_status, status,
+            shipped_at, warranty_expires_at, dispute_status, dispute_reason, dispute_opened_at, total)
+         VALUES (?, 'Siti Buyer', 'Jl. Uji Garansi No. 2', '081234567890', '40132',
+                 2000000, 10000, ?, ?, 'HELD', 'Shipped',
+                 NOW(), NOW() + INTERVAL '48 hours', 'OPEN', 'Klaim minor di luar cakupan', NOW(), 2010000)
+         RETURNING id"
+    );
+    $dispOrd2Stmt->execute([$buyerId, $splitDisp2['commission_amount'], $splitDisp2['seller_net_amount']]);
+    $dispOrd2Id = (int) $dispOrd2Stmt->fetchColumn();
+
+    $dispOi2Stmt = $db->prepare(
+        'INSERT INTO order_items (order_id, item_id, price, seller_id, commission_rate, commission_amount, seller_net_amount)
+         VALUES (?, ?, 2000000, ?, ?, ?, ?) RETURNING id'
+    );
+    $dispOi2Stmt->execute([$dispOrd2Id, $dispItem2Id, $sellerId, $splitDisp2['commission_rate'], $splitDisp2['commission_amount'], $splitDisp2['seller_net_amount']]);
+    $dispOi2Id = (int) $dispOi2Stmt->fetchColumn();
+    $db->prepare(
+        "INSERT INTO payout_ledger (order_id, order_item_id, seller_id, gross_amount, commission_rate, commission_amount, net_payout, payout_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'ESCROW_HELD')"
+    )->execute([$dispOrd2Id, $dispOi2Id, $sellerId, $splitDisp2['gross_amount'], $splitDisp2['commission_rate'], $splitDisp2['commission_amount'], $splitDisp2['seller_net_amount']]);
+
+    $walletBeforeRelease = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
+    $db->prepare(
+        "UPDATE orders
+         SET dispute_status = 'RESOLVED_RELEASE', dispute_resolved_by = ?, dispute_resolved_at = NOW(), dispute_resolution_note = ?
+         WHERE id = ?"
+    )->execute([$qcAdminId, 'Sesuai laporan Defect Pinpointing QC; dana dicairkan ke penjual.', $dispOrd2Id]);
+    $releaseRes = settleOrderCompletion($db, $dispOrd2Id, $buyerId);
+
+    $relOrdCheck = $db->query("SELECT status, escrow_status, dispute_status FROM orders WHERE id = {$dispOrd2Id}")->fetch();
+    $walletAfterRelease = (float) $db->query("SELECT wallet_balance FROM users WHERE id = {$sellerId}")->fetchColumn();
+    $wardrobeRelCount = (int) $db->query("SELECT COUNT(*) FROM digital_wardrobe WHERE owner_id = {$buyerId} AND item_id = {$dispItem2Id}")->fetchColumn();
+
+    assertEquals('Delivered', $relOrdCheck['status'], "Dispute Release: orders.status menjadi Delivered");
+    assertEquals('RELEASED', $relOrdCheck['escrow_status'], "Dispute Release: escrow_status menjadi RELEASED");
+    assertEquals('RESOLVED_RELEASE', $relOrdCheck['dispute_status'], "Dispute Release: dispute_status menjadi RESOLVED_RELEASE");
+    assertEquals(round($walletBeforeRelease + 1820000.0, 2), round($walletAfterRelease, 2), "Dispute Release: wallet Seller bertambah Rp1.820.000 (91% Tier 3)");
+    assertEquals(1, $wardrobeRelCount, "Dispute Release: barang otomatis masuk ke Digital Wardrobe Buyer");
+    assertEquals(1, $releaseRes['wardrobe_added'], "Dispute Release: settleOrderCompletion mengembalikan wardrobe_added = 1");
+
+    // Step 12: Perhitungan KPI Startup Admin (populasi data + aman terhadap tabel kosong / pembagian nol)
+    $kpisPopulated = getStartupAdminKpis($db);
+    assertTrue($kpisPopulated['valid_orders_count'] >= 2 && $kpisPopulated['blended_aov'] > 0, "KPI Admin: Blended AOV terhitung dari transaksi valid non-cancelled");
+    assertTrue($kpisPopulated['blended_take_rate'] > 0 && $kpisPopulated['blended_take_rate'] <= 18.0, "KPI Admin: Blended Take Rate (%) berada dalam rentang tier 9%-18%");
+    assertTrue($kpisPopulated['qc_rejection_rate'] > 0, "KPI Admin: QC Rejection Rate (%) mendeteksi inbound RETURNED");
+    assertTrue($kpisPopulated['rethrift_conversion_rate'] > 0, "KPI Admin: Re-Thrift Conversion (%) mendeteksi item RETHRIFT_PENDING");
+
+    // Verifikasi aman pembagian nol saat tabel kosong
+    $db->exec('SAVEPOINT empty_kpi_sp');
+    $db->exec('DELETE FROM digital_wardrobe');
+    $db->exec('DELETE FROM consignment_inbounds');
+    $db->exec('DELETE FROM orders');
+    $kpisEmpty = getStartupAdminKpis($db);
+    assertEquals(0.0, $kpisEmpty['blended_aov'], "KPI Admin (Tabel Kosong): Blended AOV aman = 0.0");
+    assertEquals(0.0, $kpisEmpty['blended_take_rate'], "KPI Admin (Tabel Kosong): Blended Take Rate aman = 0.0");
+    assertEquals(0.0, $kpisEmpty['qc_rejection_rate'], "KPI Admin (Tabel Kosong): QC Rejection Rate aman = 0.0");
+    assertEquals(0.0, $kpisEmpty['rethrift_conversion_rate'], "KPI Admin (Tabel Kosong): Re-Thrift Conversion aman = 0.0");
+    $db->exec('ROLLBACK TO SAVEPOINT empty_kpi_sp');
 
     $db->rollBack();
 

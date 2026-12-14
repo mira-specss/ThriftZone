@@ -3696,3 +3696,284 @@ a.profile-stat-box:hover {
     background: #f0fdfa;
     outline: none;
 }
+
+/* =============================================================
+   STARTUP ALIGNMENT STYLES – Tiered Commission Calculator,
+   2x24h Warranty & Disputes, QC Lanes & Pre-Flight Checklist,
+   Re-Thrift Reminder & Startup KPI Cards
+   ============================================================= */
+
+/* ── Real-Time Tiered Commission Calculator (sell.php) ── */
+.commission-calc-card {
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
+}
+
+.commission-calc-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.commission-calc-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.commission-metric-item {
+    background: #fff;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.commission-metric-item.highlight {
+    background: #f0fdfa;
+    border-color: #5eead4;
+}
+
+.commission-metric-item span {
+    font-size: 11px;
+    color: var(--color-gray);
+}
+
+.commission-metric-item strong {
+    font-size: 15px;
+    color: var(--color-navy);
+}
+
+.commission-tiers-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.commission-tier-chip {
+    background: #fff;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 12px;
+    transition: border-color .2s, background .2s;
+}
+
+.commission-tier-chip.is-active {
+    background: #ccfbf1;
+    border-color: var(--color-teal);
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, .15);
+}
+
+/* ── Warranty Banner & Dispute Panels (orders.php & admin_orders.php) ── */
+.warranty-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    font-size: 12px;
+    color: #0f766e;
+    line-height: 1.45;
+}
+
+.warranty-banner i {
+    font-size: 15px;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+
+.dispute-info-box {
+    margin-top: 6px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    line-height: 1.45;
+}
+
+.dispute-open-box {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    color: #991b1b;
+}
+
+.dispute-resolved-release {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    color: #166534;
+}
+
+.admin-dispute-box {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px;
+    border-radius: var(--radius-md);
+    margin-bottom: 14px;
+    align-items: flex-start;
+}
+
+.admin-dispute-box.is-open {
+    background: #fef2f2;
+    border: 1.5px solid #fca5a5;
+}
+
+.admin-dispute-box.is-resolved {
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+}
+
+/* ── Separate QC Lanes & Electronics Pre-Flight Checklist (qc_dashboard.php) ── */
+.qc-lane-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    background: var(--color-card);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+}
+
+.qc-lane-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.badge-lane-fast {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.badge-lane-special {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.qc-preflight-box {
+    background: #f0fdfa;
+    border: 1.5px solid #99f6e4;
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+}
+
+.qc-preflight-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.qc-preflight-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-navy);
+    cursor: pointer;
+}
+
+.qc-preflight-item input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--color-teal);
+    flex-shrink: 0;
+}
+
+/* ── Digital Wardrobe >= 60 Days Re-Thrift Reminder (wardrobe.php) ── */
+.rethrift-reminder-badge {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    margin-bottom: 10px;
+}
+
+.rethrift-reminder-badge i {
+    color: var(--color-amber);
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+/* ── Startup Admin KPI Grid (profile.php?tab=admin) ── */
+.startup-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+}
+
+.startup-kpi-card {
+    background: var(--color-card);
+    border: 1.5px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 16px 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.startup-kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-gray);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.startup-kpi-val {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--color-navy);
+    line-height: 1.15;
+}
+
+.startup-kpi-sub {
+    font-size: 11px;
+    color: var(--color-gray);
+    line-height: 1.35;
+}
+
+@media (max-width: 900px) {
+    .startup-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .commission-calc-metrics,
+    .commission-tiers-strip,
+    .qc-preflight-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 540px) {
+    .startup-kpi-grid {
+        grid-template-columns: 1fr;
+    }
+}

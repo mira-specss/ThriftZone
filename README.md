@@ -1,185 +1,87 @@
-# ThriftZone – README
+# ThriftZone V2 — Managed Curated Garage Sale & Circular Preloved Marketplace
 
-**ThriftZone** adalah marketplace preloved (second-hand) berbasis PHP + MySQL yang berjalan di XAMPP.  
-Dibuat dengan HTML, CSS, Vanilla JavaScript, PHP (PDO + prepared statements), dan MySQL.
+**ThriftZone V2** adalah platform e-commerce barang *preloved* & *Curated Garage Sale* berbasis **PHP 8.2 + PostgreSQL 15 + Docker** yang menggabungkan **Managed Consignment Warehouse QC (Jalur Cepat vs Jalur Khusus)**, **Adaptive Category-Based Condition Grading & Defect Pinpointing**, **Stiker Segel QR Product Passport**, **Zero-Waste Reused Packaging**, **Komisi Bertingkat (18% / 13% / 9%) & Escrow + Garansi Uji Fungsi 2×24 Jam**, **Eco-Impact Meter**, **Digital Wardrobe (1-Click Re-Thrift)**, **Etalase Profil Anti-Impersonasi**, **Dashboard KPI Startup**, serta **Chat Langsung ke Penjual**.
 
----
-
-## Prasyarat
-
-| Software | Versi minimum |
-|----------|--------------|
-| XAMPP    | 8.x (PHP 8.1+, Apache, MySQL/MariaDB) |
-| Browser  | Chrome, Firefox, Edge (modern) |
+- **Live Production:** [https://thriftzone.duckdns.org](https://thriftzone.duckdns.org)
+- **Panduan Teknis untuk AI Agent / Kontributor:** [AGENTS.md](./AGENTS.md) *(dan [GEMINI.md](./GEMINI.md))*
+- **Dokumen Bisnis & Ekonomi:** [Business Plan V2](./docs/business_plan_thriftzone_v2.md) · [Simulasi Aspek Ekonomi](./docs/simulasi_aspek_ekonomi_v2.md)
 
 ---
 
-## Langkah Instalasi
+## Fitur Utama
 
-### 1. Letakkan folder proyek
+1. **6 Kategori *Garage Sale* Terkurasi (MECE):**
+   `Fashion` · `Electronics & PC` · `Home & Living` · `Hobbies & Collectibles` · `Sports & Outdoor` · `Other`
+2. **Managed Consignment, Jalur QC Terpisah & Adaptive QC Warehouse (`sell.php`, `qc_dashboard.php`, `print_passport.php`, `api/qc_submit.php`):**
+   - Seller membuat tiket inbound beserta kalkulator simulasi pendapatan **komisi bertingkat real-time**, kurir & nomor resi (`PENDING_INBOUND` → `IN_QC` → `LISTED`/`REJECTED`).
+   - **Jalur QC Terpisah:** **Jalur Cepat** (`Fashion`, `Home & Living`, `Other`) vs **Jalur Khusus & Uji Fungsi** (`Electronics & PC`, `Hobbies & Collectibles`, `Sports & Outdoor`), lengkap dengan *pre-flight checklist* uji elektronik (`Tes Nyala / POST`, `Uji Port & Konektor`, `Cek Fisik & Kelengkapan Baut`, `Cek Suhu / Performa / Baterai`) dan kode alasan penolakan terstruktur (`rejection_reason_code`).
+   - **Rubrik QC Adaptif per Kategori** (`getQcRubric()`): 4 pilar penilaian (0–25 poin → Grade **S/A/B/C**), *Defect Pinpointing* interaktif langsung pada foto, serta cetak **Stiker Segel QR Product Passport** (`print_passport.php`) yang mengarah langsung ke `/item.php?uid=<asset_uid>`.
+3. **Zero-Waste Reused Packaging & Verifikasi QRIS 3 Digit (`checkout.php`, `payment.php`, `admin_orders.php`):**
+   - Kemasan bekas inbound Seller otomatis masuk pool gudang (`+1` saat diterima QC) dan dipakai ulang otomatis saat checkout (`Rp0` untuk Buyer) dengan stiker segel QR ThriftZone.
+   - Pembayaran QRIS statis dilengkapi **Kode Unik 3 Digit (`Rp1–Rp999`)**, wajib unggah bukti transfer, dan verifikasi *maker–checker* oleh Admin.
+4. **Komisi Bertingkat (18% / 13% / 9%), Garansi Uji Fungsi 2×24 Jam, Komplain/Retur & Tarik Saldo (`api/order_action.php`, `api/withdraw.php`):**
+   - Skema komisi bertingkat per item: `< Rp300.000` (**18%** platform / **82%** seller), `Rp300.000–Rp1.500.000` (**13%** / **87%**), `> Rp1.500.000` (**9%** / **91%**).
+   - Dana ditahan (`ESCROW_HELD`) dilengkapi **Garansi Uji Fungsi 2×24 Jam** sejak pesanan `Shipped`; Buyer dapat mengajukan **Komplain / Retur** (dengan foto bukti) sebelum menekan **Pesanan Selesai**, dan Admin QC dapat memutus **Refund** (barang kembali ke `IN_QC`) atau **Release** (cair ke `users.wallet_balance`).
+5. **Eco-Impact Meter & Digital Wardrobe 1-Click Re-Thrift (`wardrobe.php`, `api/rethrift.php`):**
+   - Penghematan CO₂ (kg), air (liter), dan Eco Points (`Eco Starter` → `Earth Guardian`) dikreditkan untuk Buyer & Seller.
+   - Setiap barang memiliki **Digital Product Passport** (`asset_uid` & `cycle_count`), menampilkan lama kepemilikan & pengingat halus untuk barang `>= 60 hari`, serta dapat dijual ulang dalam 1 klik (`parent_item_id`, `cycle_count + 1`).
+6. **Profil Hub, Bagikan Etalase, Dashboard KPI Startup, Pencarian Toko & Chat Penjual (`profile.php`, `search.php`, `chat.php`):**
+   - Pengaturan avatar, bio, kota, *auto-fill* alamat checkout & rekening default, tombol **Salin Link Etalase**, tab **Jualan Saya**, serta **Panel Admin** dengan 4 kartu **KPI Startup Live** (*Blended AOV*, *Blended Take Rate*, *QC Rejection Rate*, *Re-Thrift Conversion*).
+   - Nama toko/profil dijaga unik di level aplikasi & PostgreSQL (`uq_users_name_normalized`) dengan blokir homoglyph non-Latin dan kata tercadang (`ThriftZone`, `Official`, `Admin`, `Resmi`, dll.).
+   - Pencarian terpadu **Barang + Toko/Profil** dan **Chat Langsung** bertaut produk dengan notifikasi *unread* live.
 
-Pastikan folder proyek ada di:
-```
-C:\xampp\htdocs\thriftzone\
-```
-(atau `/var/www/html/thriftzone/` di Linux LAMP).
+---
 
-### 2. Aktifkan ekstensi PHP GD (untuk fitur upload foto)
+## Arsitektur & Infrastruktur
 
-> Ekstensi GD diperlukan agar generate_placeholders.php bisa berjalan.  
-> Untuk web server biasa, GD sudah cukup untuk resize gambar.
+| Komponen | Teknologi |
+| :--- | :--- |
+| Reverse Proxy & TLS | `nginx:1.27-alpine` (HTTPS Let's Encrypt, HSTS, auth rate-limit, blokir `/uploads/*.php`) |
+| Aplikasi Web | `php:8.2-apache` (`pdo_pgsql`, 36 file PHP, batas upload 12 MB, Apache `uploads-security.conf`) |
+| Database | `postgres:15-alpine` (**17 tabel relasional**, PDO Prepared Statements, row locking `FOR UPDATE`) |
+| CI/CD & Hosting | GitHub Actions (`ci.yml`, `deploy.yml`) → GCP Compute Engine VM via Docker Compose |
 
-**Windows (XAMPP):**
-1. Buka `C:\xampp\php\php.ini` sebagai Administrator.
-2. Cari baris `;extension=gd` dan hapus titik koma di depannya → `extension=gd`.
-3. Restart Apache di XAMPP Control Panel.
+---
 
-**Ubuntu LAMP:**
+## Menjalankan & Menguji Secara Lokal (Docker)
+
+Prasyarat: **Docker Desktop** (atau Docker Engine + Compose).
+
 ```bash
-sudo apt install php-gd
-sudo systemctl restart apache2
+# 1. Jalankan stack aplikasi + PostgreSQL 15
+docker compose up -d --build
+
+# 2. Pastikan migrasi V2 diterapkan (idempoten, aman dijalankan berulang)
+docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-init/migration_v2_consignment.sql
+
+# 3. Jalankan PHP lint & 149 automated unit/integration tests
+docker compose exec app sh -c 'find /var/www/html -name "*.php" -print0 | xargs -0 -n1 php -l && php /var/www/html/tests/test_runner.php'
 ```
 
-### 3. Import database
-
-**Cara A – phpMyAdmin (mudah):**
-1. Buka browser → `http://localhost/phpmyadmin`
-2. Klik **New** (kiri atas) → isi nama database: `thriftzone` → klik **Create**.
-3. Pilih database `thriftzone` di sidebar.
-4. Klik tab **Import** → pilih file `c:\xampp\htdocs\thriftzone\database.sql`.
-5. Klik **Go**.
-
-**Cara B – Command line:**
-```bash
-# Windows (jalankan di cmd sebagai Administrator)
-C:\xampp\mysql\bin\mysql.exe -u root thriftzone < C:\xampp\htdocs\thriftzone\database.sql
-
-# Ubuntu
-mysql -u root -p thriftzone < /var/www/html/thriftzone/database.sql
-```
-
-### 4. Jalankan situs
-
-1. Buka XAMPP Control Panel.
-2. Klik **Start** di baris **Apache** dan **MySQL**.
-3. Buka browser → **http://localhost/thriftzone/**
+*(Catatan: `docker-compose.yml` produksi memasang sertifikat SSL `/etc/letsencrypt` di layanan `nginx`; untuk uji lokal tanpa SSL, akses kontainer `app` dengan memetakan port lokal seperti `docker run -p 8080:80` atau lihat langkah verifikasi terisolasi di [`AGENTS.md`](./AGENTS.md).)*
 
 ---
 
-## Akun Demo
+## Struktur Direktori Ringkas
 
-| Email | Password | Keterangan |
-|-------|----------|-----------|
-| budi@example.com | password123 | Demo user 1 |
-| siti@example.com | password123 | Demo user 2 |
-
----
-
-## Struktur Folder
-
-```
+```text
 thriftzone/
-├── api/                   # JSON API endpoints
-│   ├── cart.php           # Keranjang (add/remove)
-│   ├── items.php          # Filter barang (category page)
-│   ├── payment.php        # Konfirmasi pembayaran
-│   └── wishlist.php       # Wishlist (add/remove)
-├── assets/
-│   ├── css/style.css      # Stylesheet utama (CSS variables, responsive)
-│   ├── img/               # Logo, QRIS placeholder
-│   │   ├── logo.png
-│   │   ├── qris.png
-│   │   └── sample/        # Placeholder gambar barang
-│   └── js/main.js         # JavaScript global
-├── config/
-│   └── db.php             # Koneksi PDO (satu tempat konfigurasi DB)
-├── includes/
-│   ├── header.php         # Header + category bar (shared)
-│   └── footer.php         # Footer (shared)
-├── uploads/               # Foto upload dari pengguna (auto-created)
-├── index.php              # Beranda – grid barang acak
-├── category.php           # Halaman kategori + filter live
-├── item.php               # Detail barang
-├── wishlist.php           # Wishlist
-├── cart.php               # Keranjang belanja
-├── checkout.php           # Form alamat & buat pesanan
-├── payment.php            # Simulasi QRIS payment
-├── thankyou.php           # Konfirmasi pesanan
-├── orders.php             # Pesanan saya
-├── sell.php               # Upload & jual barang
-├── search.php             # Halaman hasil pencarian
-├── register.php           # Daftar akun
-├── login.php              # Masuk
-├── logout.php             # Keluar
-├── generate_placeholders.php  # Script generate gambar (jalankan sekali)
-├── database.sql           # Schema + seed data
-├── .htaccess              # Konfigurasi Apache
-└── README.md              # Dokumen ini
+├── AGENTS.md                   # Panduan arsitektur & aturan teknis lengkap untuk AI Agent
+├── GEMINI.md                   # Pointer instruksi workspace untuk Gemini/Antigravity
+├── README.md                   # Dokumen ini
+├── Dockerfile & docker-compose.yml
+├── .github/workflows/          # ci.yml (lint, PG15 tests, docker build) & deploy.yml (GCP)
+├── api/                        # 10 JSON/multipart endpoints (cart, wishlist, items, payment,
+│                               #   cancel_order, qc_submit, order_action, withdraw, rethrift, chat)
+├── assets/                     # style.css, main.js, logo.png, qris.jpg, sample placeholders
+├── config/db.php               # Koneksi singleton PDO PostgreSQL 15
+├── db-init/                    # database.sql (V1 base + CI seed) & migration_v2_consignment.sql
+├── docs/                       # business_plan_thriftzone_v2.md & simulasi_aspek_ekonomi_v2.md
+├── includes/                   # header.php, footer.php, v2_helpers.php
+├── nginx/default.conf          # HTTPS reverse proxy, rate-limiting & upload security
+├── tests/test_runner.php       # 149 unit & PostgreSQL integration tests
+└── *.php                       # Halaman aplikasi (index, category, search, item, sell, profile,
+                                #   chat, wardrobe, wishlist, cart, checkout, payment, orders,
+                                #   thankyou, qc_dashboard, print_passport, admin_orders, login,
+                                #   register, logout)
 ```
-
----
-
-## Konfigurasi Database
-
-Edit `config/db.php` jika perlu mengubah kredensial:
-
-```php
-define('DB_HOST', 'localhost');
-define('DB_NAME', 'thriftzone');
-define('DB_USER', 'root');   // Ganti untuk produksi
-define('DB_PASS', '');        // Ganti untuk produksi
-```
-
----
-
-## Deploy ke Ubuntu LAMP (Cloud)
-
-```bash
-# 1. Install LAMP
-sudo apt update
-sudo apt install apache2 mysql-server php php-mysql php-gd libapache2-mod-php -y
-
-# 2. Upload folder
-sudo cp -r thriftzone/ /var/www/html/thriftzone/
-sudo chown -R www-data:www-data /var/www/html/thriftzone/
-sudo chmod -R 755 /var/www/html/thriftzone/
-sudo chmod -R 775 /var/www/html/thriftzone/uploads/
-
-# 3. Import database
-sudo mysql -u root -e "CREATE DATABASE thriftzone CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-sudo mysql -u root thriftzone < /var/www/html/thriftzone/database.sql
-
-# 4. Aktifkan mod_rewrite
-sudo a2enmod rewrite
-sudo systemctl restart apache2
-```
-
-> **Catatan produksi:** Ganti `DB_USER` dan `DB_PASS` di `config/db.php` dengan user MySQL yang bukan root.
-
----
-
-## Integrasi Midtrans (Payment Gateway)
-
-Halaman `payment.php` dan `api/payment.php` sudah disiapkan dengan komentar panduan.  
-Untuk menggunakan Midtrans Sandbox:
-
-1. Daftar di [https://dashboard.midtrans.com](https://dashboard.midtrans.com).
-2. Install SDK: `composer require midtrans/midtrans-php`.
-3. Di `checkout.php`, buat transaksi Snap dan simpan `snap_token`.
-4. Di `payment.php`, load Snap JS dan panggil `snap.pay(snapToken)`.
-5. Tangani webhook notifikasi di `api/payment.php` untuk memverifikasi pembayaran.
-
----
-
-## Palet Warna (CSS Variables)
-
-| Variabel | Nilai | Kegunaan |
-|----------|-------|----------|
-| `--color-navy` | `#0F2A43` | Header, judul |
-| `--color-teal` | `#0D9488` | Tombol utama, link |
-| `--color-teal-light` | `#CCFBF1` | Hover, highlight |
-| `--color-bg` | `#F4F8FA` | Background halaman |
-| `--color-card` | `#FFFFFF` | Kartu produk |
-| `--color-gray` | `#64748B` | Teks sekunder |
-| `--color-amber` | `#F59E0B` | Badge Sold/New |
-

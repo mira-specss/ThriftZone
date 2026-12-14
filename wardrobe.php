@@ -228,7 +228,7 @@ include __DIR__ . '/includes/header.php';
                 <?php if ($escrowHeldCnt > 0): ?>
                     Tertahan di Escrow: <strong>Rp<?= number_format($escrowHeldSum, 0, ',', '.') ?></strong> (<?= $escrowHeldCnt ?> item).
                 <?php else: ?>
-                    Payout bersih (80%) otomatis cair saat pembeli menekan Pesanan Selesai.
+                    Payout bersih Seller (82%–91% sesuai tier harga) otomatis cair saat pembeli menekan Pesanan Selesai.
                 <?php endif; ?>
             </div>
             <button
@@ -268,6 +268,9 @@ include __DIR__ . '/includes/header.php';
                         $wsMeta    = $wardrobeStatusMeta[$wi['wardrobe_status']] ?? $wardrobeStatusMeta['OWNED'];
                         $gMeta     = !empty($wi['assigned_grade']) ? getGradeMeta($wi['assigned_grade']) : null;
                         $suggested = max(1000, (int) round((int) $wi['price'] * 0.85));
+                        $daysOwned = getWardrobeOwnershipDays((string) $wi['acquired_at']);
+                        $daysLabel = $daysOwned === 0 ? 'Hari ini' : ($daysOwned . ' hari');
+                        $showRethriftReminder = ($wi['wardrobe_status'] === 'OWNED' && $daysOwned >= 60);
                     ?>
                     <article class="wardrobe-card">
                         <div class="wardrobe-card-top">
@@ -301,9 +304,22 @@ include __DIR__ . '/includes/header.php';
 
                             <div class="wardrobe-passport-row">
                                 <div><i class="bi bi-qr-code"></i> Passport: <code><?= htmlspecialchars($wi['asset_uid']) ?></code></div>
-                                <div><i class="bi bi-calendar-check"></i> Dimiliki sejak: <?= date('d M Y', strtotime($wi['acquired_at'])) ?></div>
+                                <div>
+                                    <i class="bi bi-calendar-check"></i>
+                                    Dimiliki sejak: <?= date('d M Y', strtotime($wi['acquired_at'])) ?>
+                                    <?php if ($wi['wardrobe_status'] === 'OWNED'): ?>
+                                        <strong>(<?= htmlspecialchars($daysLabel) ?>)</strong>
+                                    <?php endif; ?>
+                                </div>
                                 <div><i class="bi bi-tag"></i> Harga Beli: <strong>Rp<?= number_format($wi['price'], 0, ',', '.') ?></strong></div>
                             </div>
+
+                            <?php if ($showRethriftReminder): ?>
+                                <div class="rethrift-reminder-badge">
+                                    <i class="bi bi-stars"></i>
+                                    <span>Sudah jarang dipakai? Putar kembali dengan 1-Click Re-Thrift!</span>
+                                </div>
+                            <?php endif; ?>
 
                             <?php if ($wi['wardrobe_status'] === 'OWNED'): ?>
                                 <button
@@ -642,9 +658,11 @@ include __DIR__ . '/includes/header.php';
 
     function updateNetHint() {
         const val = parseInt(priceInput.value || '0', 10);
-        const net = val > 0 ? Math.round(val * 0.8) : 0;
-        netHint.innerHTML = 'Estimasi net payout ke Wallet kamu (80%): <strong style="color:var(--color-teal);">Rp'
-            + net.toLocaleString('id-ID') + '</strong>';
+        const calc = typeof window.calculateTieredCommission === 'function'
+            ? window.calculateTieredCommission(val)
+            : { rate: 18, sellerRate: 82, sellerNet: val > 0 ? Math.round(val * 0.82) : 0, commission: val > 0 ? Math.round(val * 0.18) : 0 };
+        netHint.innerHTML = `Estimasi net payout ke Wallet kamu (<strong>${calc.sellerRate}%</strong> · Fee ${calc.rate}%): `
+            + `<strong style="color:var(--color-teal);">Rp${calc.sellerNet.toLocaleString('id-ID')}</strong>`;
     }
 
     function openModal(btn) {

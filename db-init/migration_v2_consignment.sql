@@ -365,4 +365,47 @@ WHERE r.id = u.id
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_name_normalized
     ON users ((lower(regexp_replace(name, '[^[:alnum:]]', '', 'g'))));
 
+-- ============================================================================
+-- BAGIAN E: STARTUP ALIGNMENT UPGRADE
+--   1. Default commission_rate bertingkat (Tier 1 = 18.00%)
+--   2. Garansi Uji Fungsi 2x24 Jam & Alur Komplain / Retur pada orders
+--      (tanpa mengubah CHECK constraint orders.status)
+--   3. Kode Alasan Penolakan Terstruktur pada consignment_inbounds
+-- Idempoten 100%: aman dijalankan berulang kali di produksi.
+-- ============================================================================
+ALTER TABLE order_items
+    ALTER COLUMN commission_rate SET DEFAULT 18.00;
+
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS warranty_expires_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS dispute_status VARCHAR(30) NOT NULL DEFAULT 'NONE',
+    ADD COLUMN IF NOT EXISTS dispute_reason TEXT NULL,
+    ADD COLUMN IF NOT EXISTS dispute_proof VARCHAR(255) NULL,
+    ADD COLUMN IF NOT EXISTS dispute_opened_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS dispute_resolved_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS dispute_resolved_at TIMESTAMP NULL,
+    ADD COLUMN IF NOT EXISTS dispute_resolution_note TEXT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'chk_orders_dispute_status'
+          AND conrelid = 'orders'::regclass
+    ) THEN
+        ALTER TABLE orders
+            ADD CONSTRAINT chk_orders_dispute_status
+            CHECK (dispute_status IN ('NONE', 'OPEN', 'RESOLVED_REFUND', 'RESOLVED_RELEASE'));
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_orders_dispute_status
+    ON orders(dispute_status)
+    WHERE dispute_status <> 'NONE';
+
+ALTER TABLE consignment_inbounds
+    ADD COLUMN IF NOT EXISTS rejection_reason_code VARCHAR(50) NULL;
+
 COMMIT;

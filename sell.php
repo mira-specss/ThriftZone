@@ -199,7 +199,7 @@ include __DIR__ . '/includes/header.php';
             <div class="step-box">
                 <span class="step-num">4</span>
                 <strong>Auto Split Payout</strong>
-                <small>Saat pesanan selesai, <strong>80%</strong> masuk Wallet Seller (20% komisi layanan QC &amp; platform).</small>
+                <small>Saat pesanan selesai, <strong>82%–91%</strong> masuk Wallet Seller (komisi bertingkat <strong>18% / 13% / 9%</strong> sesuai tier harga).</small>
             </div>
         </div>
     </div>
@@ -295,12 +295,56 @@ include __DIR__ . '/includes/header.php';
                         min="1000"
                         required
                     >
-                    <small id="payoutEstimateHint" class="text-muted" style="font-size:12px;">
-                        Estimasi net payout Seller (80%): <strong>Rp0</strong>
+                    <small id="payoutEstimateHint" class="text-muted" style="font-size:12px;display:block;margin-top:4px;">
+                        Masukkan harga jual untuk simulasi komisi bertingkat (18% / 13% / 9%).
                     </small>
                     <?php if (isset($errors['price'])): ?>
                         <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['price']) ?></div>
                     <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- Live Tiered Commission Calculator & Schedule -->
+            <div id="commissionCalcBox" class="commission-calc-card mb-3">
+                <div class="commission-calc-head">
+                    <div>
+                        <strong style="font-size:13px;color:var(--color-navy);">
+                            <i class="bi bi-calculator-fill" style="color:var(--color-teal);"></i>
+                            Simulasi Pendapatan Seller (Komisi Bertingkat)
+                        </strong>
+                        <div id="calcTierBadge" style="font-size:11px;color:var(--color-gray);margin-top:2px;">
+                            Tier otomatis menyesuaikan harga jual barang
+                        </div>
+                    </div>
+                    <span id="calcRatePill" class="order-status status-packed" style="font-size:11px;padding:3px 10px;">
+                        Komisi 18%
+                    </span>
+                </div>
+
+                <div class="commission-calc-metrics">
+                    <div class="commission-metric-item">
+                        <span>Harga Jual</span>
+                        <strong id="calcGrossVal">Rp0</strong>
+                    </div>
+                    <div class="commission-metric-item">
+                        <span id="calcFeeLabel">Komisi QC &amp; Platform (18%)</span>
+                        <strong id="calcFeeVal" style="color:#b45309;">-Rp0</strong>
+                    </div>
+                    <div class="commission-metric-item highlight">
+                        <span id="calcNetLabel">Estimasi Masuk Wallet (82%)</span>
+                        <strong id="calcNetVal" style="color:var(--color-teal);">Rp0</strong>
+                    </div>
+                </div>
+
+                <div class="commission-tiers-strip">
+                    <?php foreach (getCommissionTiers() as $tier): ?>
+                        <div class="commission-tier-chip" data-tier-key="<?= htmlspecialchars($tier['key']) ?>">
+                            <div style="font-weight:600;color:var(--color-navy);"><?= htmlspecialchars($tier['range_text']) ?></div>
+                            <div style="font-size:11px;color:var(--color-gray);">
+                                Fee <strong><?= (int) $tier['rate'] ?>%</strong> &middot; Seller <strong style="color:var(--color-teal);"><?= (int) $tier['seller_rate'] ?>%</strong>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
                 </div>
             </div>
 
@@ -408,19 +452,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const priceInput = document.getElementById('price');
-    const payoutHint = document.getElementById('payoutEstimateHint');
-    function updatePayoutPreview() {
-        const val = parseInt(priceInput?.value || '0', 10);
-        if (!payoutHint) return;
-        const net = val > 0 ? Math.round(val * 0.8) : 0;
-        const fee = val > 0 ? (val - net) : 0;
-        payoutHint.innerHTML = 'Estimasi net payout Seller (80%): <strong style="color:var(--color-teal);">Rp'
-            + net.toLocaleString('id-ID') + '</strong> <span style="opacity:.75;">(Fee QC &amp; Platform Rp'
-            + fee.toLocaleString('id-ID') + ')</span>';
-    }
-    if (priceInput) {
-        priceInput.addEventListener('input', updatePayoutPreview);
-        updatePayoutPreview();
+    if (priceInput && typeof window.bindSellCommissionCalculator === 'function') {
+        window.bindSellCommissionCalculator(priceInput);
     }
 });
 </script>
