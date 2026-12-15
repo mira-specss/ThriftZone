@@ -12,10 +12,11 @@
 
 1. **6 Kategori *Garage Sale* Terkurasi (MECE):**
    `Fashion` · `Electronics & PC` · `Home & Living` · `Hobbies & Collectibles` · `Sports & Outdoor` · `Other`
-2. **Managed Consignment, Jalur QC Terpisah & Adaptive QC Warehouse (`sell.php`, `qc_dashboard.php`, `print_passport.php`, `api/qc_submit.php`):**
-   - Seller membuat tiket inbound beserta kalkulator simulasi pendapatan **komisi bertingkat real-time**, kurir & nomor resi (`PENDING_INBOUND` → `IN_QC` → `LISTED`/`REJECTED`).
+2. **Managed Consignment, Galeri Multi-Foto Slide (1–8 Foto), Jalur QC Terpisah & Adaptive QC Warehouse (`sell.php`, `item.php`, `qc_dashboard.php`, `print_passport.php`, `api/qc_submit.php`):**
+   - Seller mengunggah **1 hingga 8 foto produk** (dengan atur urutan, pilih foto sampul utama, dan kompresi otomatis) beserta kalkulator simulasi **komisi bertingkat real-time**, kurir & nomor resi (`PENDING_INBOUND` → `IN_QC` → `LISTED`/`REJECTED`).
+   - Halaman produk (`item.php`) menampilkan **galeri slider ala Shopee/Tokopedia** (navigasi panah, *touch swipe*, *thumbnail strip* dengan badge jumlah pin) yang terintegrasi dengan **Defect Pinpointing per slide** (klik daftar cacat otomatis menggeser slider ke foto terkait).
    - **Jalur QC Terpisah:** **Jalur Cepat** (`Fashion`, `Home & Living`, `Other`) vs **Jalur Khusus & Uji Fungsi** (`Electronics & PC`, `Hobbies & Collectibles`, `Sports & Outdoor`), lengkap dengan *pre-flight checklist* uji elektronik (`Tes Nyala / POST`, `Uji Port & Konektor`, `Cek Fisik & Kelengkapan Baut`, `Cek Suhu / Performa / Baterai`) dan kode alasan penolakan terstruktur (`rejection_reason_code`).
-   - **Rubrik QC Adaptif per Kategori** (`getQcRubric()`): 4 pilar penilaian (0–25 poin → Grade **S/A/B/C**), *Defect Pinpointing* interaktif langsung pada foto, serta cetak **Stiker Segel QR Product Passport** (`print_passport.php`) yang mengarah langsung ke `/item.php?uid=<asset_uid>`.
+   - **Rubrik QC Adaptif per Kategori** (`getQcRubric()`): 4 pilar penilaian (0–25 poin → Grade **S/A/B/C**), *Defect Pinpointing* interaktif pada slide foto mana saja, serta cetak **Stiker Segel QR Product Passport** (`print_passport.php`) yang mengarah langsung ke `/item.php?uid=<asset_uid>`.
 3. **Zero-Waste Reused Packaging & Verifikasi QRIS 3 Digit (`checkout.php`, `payment.php`, `admin_orders.php`):**
    - Kemasan bekas inbound Seller otomatis masuk pool gudang (`+1` saat diterima QC) dan dipakai ulang otomatis saat checkout (`Rp0` untuk Buyer) dengan stiker segel QR ThriftZone.
    - Pembayaran QRIS statis dilengkapi **Kode Unik 3 Digit (`Rp1–Rp999`)**, wajib unggah bukti transfer, dan verifikasi *maker–checker* oleh Admin.
@@ -38,7 +39,7 @@
 | :--- | :--- |
 | Reverse Proxy & TLS | `nginx:1.27-alpine` (HTTPS Let's Encrypt, HSTS, auth rate-limit, blokir `/uploads/*.php`) |
 | Aplikasi Web | `php:8.2-apache` (`pdo_pgsql`, 36 file PHP, batas upload 12 MB, Apache `uploads-security.conf`) |
-| Database | `postgres:15-alpine` (**17 tabel relasional**, PDO Prepared Statements, row locking `FOR UPDATE`) |
+| Database | `postgres:15-alpine` (**18 tabel relasional**, PDO Prepared Statements, row locking `FOR UPDATE`) |
 | CI/CD & Hosting | GitHub Actions (`ci.yml`, `deploy.yml`) → GCP Compute Engine VM via Docker Compose |
 
 ---
@@ -54,7 +55,7 @@ docker compose up -d --build
 # 2. Pastikan migrasi V2 diterapkan (idempoten, aman dijalankan berulang)
 docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db-init/migration_v2_consignment.sql
 
-# 3. Jalankan PHP lint & 149 automated unit/integration tests
+# 3. Jalankan PHP lint & 161 automated unit/integration tests
 docker compose exec app sh -c 'find /var/www/html -name "*.php" -print0 | xargs -0 -n1 php -l && php /var/www/html/tests/test_runner.php'
 ```
 
@@ -79,7 +80,7 @@ thriftzone/
 ├── docs/                       # business_plan_thriftzone_v2.md & simulasi_aspek_ekonomi_v2.md
 ├── includes/                   # header.php, footer.php, v2_helpers.php
 ├── nginx/default.conf          # HTTPS reverse proxy, rate-limiting & upload security
-├── tests/test_runner.php       # 149 unit & PostgreSQL integration tests
+├── tests/test_runner.php       # 161 unit & PostgreSQL integration tests
 └── *.php                       # Halaman aplikasi (index, category, search, item, sell, profile,
                                 #   chat, wardrobe, wishlist, cart, checkout, payment, orders,
                                 #   thankyou, qc_dashboard, print_passport, admin_orders, login,

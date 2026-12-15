@@ -11,9 +11,9 @@ This document is the authoritative technical handoff for any AI coding agent (An
 - **Repository:** `mira-specss/ThriftZone` (`main` branch auto-deploys to GCP VM)
 - **Tech Stack:**
   - **Backend:** Pure PHP `8.2` (`php:8.2-apache`, PDO + `pdo_pgsql`, no framework, server-rendered pages + JSON `api/*.php` endpoints)
-  - **Database:** PostgreSQL `15` (`postgres:15-alpine`, **17 relational tables**)
+  - **Database:** PostgreSQL `15` (`postgres:15-alpine`, **18 relational tables**)
   - **Frontend:** Vanilla HTML/CSS (`assets/css/style.css`) + Vanilla JS (`assets/js/main.js`) + Bootstrap Icons CDN
-  - **Reverse Proxy & TLS:** `nginx:1.27-alpine` with Let's Encrypt HTTPS, HSTS, auth rate-limiting, `client_max_body_size 20M`
+  - **Reverse Proxy & TLS:** `nginx:1.27-alpine` with Let's Encrypt HTTPS, HSTS, auth rate-limiting, `client_max_body_size 35M`
   - **Infra & CI/CD:** GCP Compute Engine VM (`/home/github-actions/thriftzone`) running Docker Compose; GitHub Actions (`.github/workflows/ci.yml` & `.github/workflows/deploy.yml`)
 - **Language Convention:** All user-facing UI strings, flash messages, error messages, and documentation are in **Indonesian**.
 
@@ -58,7 +58,7 @@ Break any of these and you will break CI, production data, or security:
 
 ---
 
-## 3. Database Schema (17 PostgreSQL 15 Tables)
+## 3. Database Schema (18 PostgreSQL 15 Tables)
 
 ### Core V1 Tables (7 — defined in `db-init/database.sql`, upgraded in `db-init/migration_v2_consignment.sql`)
 | Table | Key V2 Additions / Constraints |
@@ -71,12 +71,13 @@ Break any of these and you will break CI, production data, or security:
 | `orders` | `packaging_id`, `packaging_cost`, `platform_fee_total`, `seller_payout_total`, `escrow_status` (`HELD`, `RELEASED`, `REFUNDED`), `completed_at`, `payment_unique_code` (`0..999`), `payment_proof`, `payment_sender_name`, `payment_submitted_at`, `payment_verified_by`, `payment_verified_at`, `payment_rejection_note`, `shipped_at`, `warranty_expires_at`, `dispute_status` (`NONE`/`OPEN`/`RESOLVED_REFUND`/`RESOLVED_RELEASE`, CHECK `chk_orders_dispute_status`), `dispute_reason`, `dispute_proof`, `dispute_opened_at`, `dispute_resolved_by`, `dispute_resolved_at`, `dispute_resolution_note`. |
 | `order_items` | `seller_id`, `commission_rate` (default `18.00`, tiered `18%`/`13%`/`9%` per item price), `commission_amount`, `seller_net_amount`. |
 
-### V2 Consignment, Circular Economy, Payout & Chat Tables (10 — defined in `db-init/migration_v2_consignment.sql`)
+### V2 Consignment, Multi-Photo Gallery, Circular Economy, Payout & Chat Tables (11 — defined in `db-init/migration_v2_consignment.sql`)
 | Table | Purpose |
 | :--- | :--- |
 | `consignment_inbounds` | Inbound shipping tickets from Seller to QC Hub (`courier_name`, `tracking_number`, `inbound_status`: `IN_TRANSIT`/`RECEIVED_AT_HUB`/`QC_DONE`/`RETURNED`, `is_rethrift`, `rejection_reason_code`, `warehouse_notes`). |
+| `item_photos` | Ordered multi-photo gallery per item (`item_id`, `photo_path`, `sort_order`; min 1, max 8 via `TZ_MAX_ITEM_PHOTOS`). Slide 0 always stays synced with `items.photo` via `syncItemCoverPhoto()`. |
 | `item_qc_gradings` | 4 scores `0..25` (`color_score`, `stitching_score`, `stain_score`, `tag_completeness_score`), PostgreSQL generated `total_score` (`0..100`), `assigned_grade` (`S`/`A`/`B`/`C`), optional `actual_width_cm` & `actual_length_cm` (`NULL` allowed for non-fashion), `qc_summary`. Column semantics map dynamically per category via `getQcRubric()`. |
-| `item_defect_pins` | Percentage coordinates (`coord_x`, `coord_y` `0..100`) on product photo, `defect_type`, `severity` (`Minor`/`Moderate`), `description`. |
+| `item_defect_pins` | Percentage coordinates (`coord_x`, `coord_y` `0..100`) bound to a specific gallery photo slide (`item_photo_id` FK `ON DELETE CASCADE`, `NULL` defaults to Slide 1), `defect_type`, `severity` (`Minor`/`Moderate`), `description`. |
 | `eco_packaging_materials` | Active row: `Reused Inbound Box + Stiker ThriftZone` (`unit_cost = 0.00`, `is_active = TRUE`). Old factory materials kept inactive (`is_active = FALSE`) for FK history. |
 | `payout_ledger` | Per-`order_item` escrow & split ledger (`gross_amount`, `commission_rate`, `commission_amount`, `net_payout`, `payout_status`: `ESCROW_HELD`/`SETTLED`/`CANCELLED`). |
 | `eco_impact_benchmarks` | Per-category/subtype CO₂ (kg), water (L), and Eco Points rewards (e.g., `Fashion/Outerwear & Denim`: `16.2 kg`, `Electronics & PC/General`: `18.5 kg`). |
@@ -132,13 +133,13 @@ Break any of these and you will break CI, production data, or security:
 - `index.php` — Landing page showing randomized grid of up to 12 recent `LISTED` items with QC Grade & Cycle badges.
 - `category.php` — Category browsing with JS filter drawer (MECE Subtype, QC Grade S/A/B/C, Condition, Sort) powered by `api/items.php`.
 - `search.php` — Unified search for `LISTED` items and public Seller Storefronts.
-- `item.php` — Product detail (supports `?id=` and `?uid=<asset_uid>`): interactive Defect Pinpointing overlay + popover, category-adaptive Official QC Grading card, Digital Product Passport, 2×24h warranty notice, clickable Seller profile pill, **Chat Penjual / Tanya Kondisi**, Eco-Impact preview, Cart/Wishlist actions.
-- `sell.php` — Managed Consignment submission form (mandatory photo, 6 MECE categories, real-time tiered commission calculator, courier & tracking); redirects to `/profile.php?tab=listings`.
+- `item.php` — Product detail (supports `?id=` and `?uid=<asset_uid>`): Shopee/Tokopedia-style multi-photo slider (1–8 photos, arrows, swipe, keyboard, thumbnail strip with pin count badges), per-slide interactive Defect Pinpointing overlay + auto-slide legend, category-adaptive Official QC Grading card, Digital Product Passport, 2×24h warranty notice, clickable Seller profile pill, **Chat Penjual / Tanya Kondisi**, Eco-Impact preview, Cart/Wishlist actions.
+- `sell.php` — Managed Consignment submission form (multi-photo gallery uploader 1–8 photos with reorder/cover picker & Canvas compression, 6 MECE categories, real-time tiered commission calculator, courier & tracking); redirects to `/profile.php?tab=listings`.
 - `profile.php` — Personal Profile Hub (`listings` + share button, `admin` + 4 live Startup KPIs, `settings`) & Public Seller Storefront (`?id=X` + share button).
 - `chat.php` — 2-column Buyer ↔ Seller direct chat inbox (`?to=<uid>&item_id=<iid>`).
 - `wardrobe.php` — Eco-Impact Meter, Seller Wallet + Withdraw modal, Digital Wardrobe (with ownership days & `>= 60` days Re-Thrift reminder) + 1-Click Re-Thrift modal, Eco & Payout history.
 - `wishlist.php`, `cart.php`, `checkout.php`, `payment.php`, `thankyou.php`, `orders.php` — Full Buyer purchase, 2×24h warranty dispute modal, & fulfillment lifecycle.
-- `qc_dashboard.php` — Admin QC Warehouse workspace (`admin_qc` only): Fast vs Special QC lane filter tabs, receive inbound, category-adaptive grading, Electronics pre-flight test checklist, click-to-pin Defect Pinpointing, approve/reject (with structured `rejection_reason_code`), print QR sticker shortcut, optional photo replacement.
+- `qc_dashboard.php` — Admin QC Warehouse workspace (`admin_qc` only): Fast vs Special QC lane filter tabs, receive inbound, category-adaptive grading, Electronics pre-flight test checklist, multi-slide click-to-pin Defect Pinpointing + gallery manager (add up to 8 photos, set cover, delete), approve/reject (with structured `rejection_reason_code`), print QR sticker shortcut.
 - `print_passport.php` — Printable QR Product Passport seal sticker (`admin_qc` only, `@media print` 100×60mm label, pure client-side ISO/IEC 18004 SVG QR Code pointing to `/item.php?uid=<asset_uid>`).
 - `admin_orders.php` — Admin Order, QRIS Verification, Fulfillment, 2×24h Warranty Dispute Resolution (`tab=disputes`), QR sticker print shortcuts & Seller Withdrawal workspace (`admin_qc` only).
 - `login.php`, `register.php`, `logout.php` — Authentication (bcrypt `password_verify`, show/hide password toggle, unique anti-impersonation store names on register; `admin_qc` redirects to `/profile.php?tab=admin`).
@@ -152,7 +153,7 @@ Break any of these and you will break CI, production data, or security:
 | `api/wishlist.php` | Logged-in | `POST` (`toggle`, `remove`). |
 | `api/payment.php` | Logged-in | `POST` (multipart) — uploads QRIS transfer proof (`payment_proof`, `payment_sender_name`). |
 | `api/cancel_order.php` | Logged-in | `POST` — cancels `Pending Payment` order, restores item `LISTED`, `Reused Box` stock `+1`, `REFUNDED` escrow, `CANCELLED` ledger. |
-| `api/qc_submit.php` | `admin_qc` | `POST` — `receive`, `approve`, `reject` (JSON), and `upload_photo` (multipart). |
+| `api/qc_submit.php` | `admin_qc` | `POST` — `receive`, `approve`, `reject`, `set_cover_photo`, `delete_photo` (JSON), and `upload_photo`, `add_photo` (multipart). |
 | `api/order_action.php` | Logged-in / `admin_qc` | `POST` — `verify_payment` (admin), `advance_status` (admin; sets 48h warranty on `Shipped`), `complete` (buyer; blocked while dispute `OPEN`), `open_dispute` (buyer multipart), `resolve_dispute` (admin: `refund` or `release`). |
 | `api/withdraw.php` | Logged-in / `admin_qc` | `POST` — `request` (seller), `approve` (admin multipart), `reject` (admin JSON). |
 | `api/rethrift.php` | Logged-in | `POST` — clones `OWNED` wardrobe item into new `PENDING_INBOUND` cycle. |
@@ -164,7 +165,7 @@ Break any of these and you will break CI, production data, or security:
 - `includes/header.php` & `includes/footer.php` — Streamlined navbar (`+ Jual`, `Chat`, `Wishlist`, `Keranjang`, `Avatar Profil ▾` dropdown with Admin Workspace shortcuts), dynamic 6-category bar & footer.
 - `assets/css/style.css`, `assets/js/main.js` (toasts, cart/wishlist, `window.calculateTieredCommission()`, `window.bindSellCommissionCalculator()`, `.copy-store-link-btn`, client-side Canvas image optimizer `window.optimizeImageFile()`, `.complete-order-btn`, `.password-toggle-btn`), `assets/img/qris.jpg`, `assets/img/logo.png`.
 - `Dockerfile`, `docker-compose.yml`, `nginx/default.conf`, `.github/workflows/ci.yml`, `.github/workflows/deploy.yml`, `scripts/backup_to_gcs.sh`.
-- `tests/test_runner.php` — Automated unit & PostgreSQL integration suite (**149 assertions**; DB tests execute inside a rolled-back transaction).
+- `tests/test_runner.php` — Automated unit & PostgreSQL integration suite (**161 assertions**; DB tests execute inside a rolled-back transaction).
 - `docs/business_plan_thriftzone_v2.md` & `docs/simulasi_aspek_ekonomi_v2.md` — Stage 3 Business Plan & Economic Simulation documentation.
 
 ---
@@ -184,7 +185,7 @@ Get-Content -Raw db-init\database.sql | docker exec -i tz-test-db psql -v ON_ERR
 Get-Content -Raw db-init\migration_v2_consignment.sql | docker exec -i tz-test-db psql -v ON_ERROR_STOP=1 -U thrift_user -d thriftzone_db
 Get-Content -Raw db-init\migration_v2_consignment.sql | docker exec -i tz-test-db psql -v ON_ERROR_STOP=1 -U thrift_user -d thriftzone_db
 
-# 3. Run PHP syntax lint & 149 automated unit/integration tests
+# 3. Run PHP syntax lint & 161 automated unit/integration tests
 docker run --rm --network tz-test-net -e DB_HOST=tz-test-db -e DB_PORT=5432 -e DB_NAME=thriftzone_db -e DB_USER=thrift_user -e DB_PASS=test_pass tz-test-app sh -c 'find /var/www/html -name "*.php" -print0 | xargs -0 -n1 php -l && php /var/www/html/tests/test_runner.php'
 
 # 4. Verify JS syntax (requires Node)

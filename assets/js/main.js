@@ -250,42 +250,141 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    /* Photo preview + smart client-side compression on sell page */
-    const photoInput = document.getElementById('photoInput');
-    const photoPreview = document.getElementById('photoPreview');
-    const photoOptInfo = document.getElementById('photoOptimizeInfo');
-    if (photoInput && photoPreview) {
-        photoInput.addEventListener('change', async function () {
-            const file = this.files[0];
-            if (!file) return;
+    /* Multi-photo gallery picker (min 1, max 8) + smart client-side compression on sell page */
+    const photoInput      = document.getElementById('photoInput');
+    const photoPicker     = document.getElementById('photoPickerInput');
+    const addMoreBtn      = document.getElementById('addMorePhotosBtn');
+    const multiGrid       = document.getElementById('multiPhotoGrid');
+    const slotCounter     = document.getElementById('photoSlotCounter');
+    const photoOptInfo    = document.getElementById('photoOptimizeInfo');
 
-            if (photoOptInfo) {
-                photoOptInfo.style.display = 'none';
-                photoOptInfo.textContent = '';
+    if (photoInput && multiGrid && photoPicker && addMoreBtn) {
+        const maxPhotos = parseInt(photoInput.dataset.maxPhotos || '8', 10) || 8;
+        let selectedPhotos = []; // Array of { file, url }
+
+        function syncInputFiles() {
+            if (typeof DataTransfer === 'undefined') return;
+            const dt = new DataTransfer();
+            selectedPhotos.forEach(item => dt.items.add(item.file));
+            photoInput.files = dt.files;
+        }
+
+        function renderMultiPhotoGrid() {
+            // Remove existing preview tiles (keep addMoreBtn at the end)
+            multiGrid.querySelectorAll('.multi-photo-tile').forEach(el => el.remove());
+
+            selectedPhotos.forEach((entry, idx) => {
+                const tile = document.createElement('div');
+                tile.className = 'multi-photo-tile' + (idx === 0 ? ' is-cover' : '');
+                tile.innerHTML = `
+                    <img src="${entry.url}" alt="Foto ${idx + 1}">
+                    <span class="multi-photo-badge ${idx === 0 ? 'badge-cover' : ''}">
+                        ${idx === 0 ? 'Foto Utama' : '#' + (idx + 1)}
+                    </span>
+                    <button type="button" class="multi-photo-remove" data-idx="${idx}" title="Hapus foto">&times;</button>
+                    <div class="multi-photo-controls">
+                        ${idx > 0 ? `<button type="button" class="mp-ctrl-btn mp-left" data-idx="${idx}" title="Geser kiri"><i class="bi bi-arrow-left"></i></button>` : ''}
+                        ${idx > 0 ? `<button type="button" class="mp-ctrl-btn mp-cover" data-idx="${idx}" title="Jadikan Foto Utama"><i class="bi bi-star-fill"></i></button>` : ''}
+                        ${idx < selectedPhotos.length - 1 ? `<button type="button" class="mp-ctrl-btn mp-right" data-idx="${idx}" title="Geser kanan"><i class="bi bi-arrow-right"></i></button>` : ''}
+                    </div>
+                `;
+                multiGrid.insertBefore(tile, addMoreBtn);
+            });
+
+            if (slotCounter) {
+                slotCounter.textContent = `${selectedPhotos.length} / ${maxPhotos} foto`;
+            }
+            addMoreBtn.style.display = selectedPhotos.length >= maxPhotos ? 'none' : '';
+            syncInputFiles();
+        }
+
+        addMoreBtn.addEventListener('click', function () {
+            if (selectedPhotos.length >= maxPhotos) {
+                showToast(`Maksimal ${maxPhotos} foto per barang.`, 'error');
+                return;
+            }
+            photoPicker.value = '';
+            photoPicker.click();
+        });
+
+        photoPicker.addEventListener('change', async function () {
+            const incoming = [...(this.files || [])];
+            if (incoming.length === 0) return;
+
+            const remaining = maxPhotos - selectedPhotos.length;
+            if (incoming.length > remaining) {
+                showToast(`Maksimal ${maxPhotos} foto per barang. Hanya ${remaining} foto pertama yang ditambahkan.`, 'error');
+            }
+            const batch = incoming.slice(0, Math.max(0, remaining));
+            let optimizedCount = 0;
+
+            for (const rawFile of batch) {
+                let finalFile = rawFile;
+                if (typeof window.optimizeImageFile === 'function') {
+                    const res = await window.optimizeImageFile(rawFile);
+                    if (res && res.optimized && res.file) {
+                        finalFile = res.file;
+                        optimizedCount++;
+                    }
+                }
+                const objUrl = URL.createObjectURL(finalFile);
+                selectedPhotos.push({ file: finalFile, url: objUrl });
             }
 
-            const reader = new FileReader();
-            reader.onload = e => {
-                photoPreview.src = e.target.result;
-                photoPreview.style.display = 'block';
-            };
-            reader.readAsDataURL(file);
+            if (photoOptInfo && optimizedCount > 0) {
+                photoOptInfo.textContent = `${optimizedCount} foto beresolusi tinggi otomatis dioptimalkan agar upload multi-foto lebih cepat.`;
+                photoOptInfo.style.display = 'block';
+            }
 
-            if (typeof DataTransfer === 'undefined') return;
-            const res = await window.optimizeImageFile(file);
-            if (res.optimized) {
-                const dt = new DataTransfer();
-                dt.items.add(res.file);
-                photoInput.files = dt.files;
+            renderMultiPhotoGrid();
+        });
 
-                if (photoOptInfo) {
-                    const beforeMb = (res.beforeSize / (1024 * 1024)).toFixed(2);
-                    const afterKb = Math.round(res.file.size / 1024);
-                    photoOptInfo.textContent = `Foto otomatis dioptimalkan untuk upload cepat: ${beforeMb} MB → ${afterKb} KB (${res.width}×${res.height}px)`;
-                    photoOptInfo.style.display = 'block';
+        multiGrid.addEventListener('click', function (e) {
+            const removeBtn = e.target.closest('.multi-photo-remove');
+            if (removeBtn) {
+                const idx = parseInt(removeBtn.dataset.idx, 10);
+                if (!isNaN(idx) && selectedPhotos[idx]) {
+                    URL.revokeObjectURL(selectedPhotos[idx].url);
+                    selectedPhotos.splice(idx, 1);
+                    renderMultiPhotoGrid();
+                }
+                return;
+            }
+            const coverBtn = e.target.closest('.mp-cover');
+            if (coverBtn) {
+                const idx = parseInt(coverBtn.dataset.idx, 10);
+                if (!isNaN(idx) && idx > 0 && selectedPhotos[idx]) {
+                    const [moved] = selectedPhotos.splice(idx, 1);
+                    selectedPhotos.unshift(moved);
+                    renderMultiPhotoGrid();
+                    showToast('Foto dijadikan Sampul Utama (Slide #1).');
+                }
+                return;
+            }
+            const leftBtn = e.target.closest('.mp-left');
+            if (leftBtn) {
+                const idx = parseInt(leftBtn.dataset.idx, 10);
+                if (!isNaN(idx) && idx > 0 && selectedPhotos[idx]) {
+                    const tmp = selectedPhotos[idx - 1];
+                    selectedPhotos[idx - 1] = selectedPhotos[idx];
+                    selectedPhotos[idx] = tmp;
+                    renderMultiPhotoGrid();
+                }
+                return;
+            }
+            const rightBtn = e.target.closest('.mp-right');
+            if (rightBtn) {
+                const idx = parseInt(rightBtn.dataset.idx, 10);
+                if (!isNaN(idx) && idx < selectedPhotos.length - 1 && selectedPhotos[idx]) {
+                    const tmp = selectedPhotos[idx + 1];
+                    selectedPhotos[idx + 1] = selectedPhotos[idx];
+                    selectedPhotos[idx] = tmp;
+                    renderMultiPhotoGrid();
                 }
             }
         });
+
+        renderMultiPhotoGrid();
     }
 
     /* Checkout form client-side validation */
@@ -338,7 +437,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             });
             const photoEl = document.getElementById('photoInput');
+            const maxPhotos = parseInt(photoEl?.dataset?.maxPhotos || '8', 10) || 8;
             if (photoEl && (!photoEl.files || photoEl.files.length === 0)) {
+                photoEl.classList.add('is-invalid');
+                valid = false;
+            } else if (photoEl && photoEl.files.length > maxPhotos) {
                 photoEl.classList.add('is-invalid');
                 valid = false;
             } else if (photoEl) {
@@ -346,7 +449,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (!valid) {
                 e.preventDefault();
-                showToast('Mohon isi semua kolom wajib termasuk foto barang, kurir, & nomor resi.', 'error');
+                showToast(`Mohon lengkapi semua kolom wajib termasuk 1–${maxPhotos} foto barang, kurir, & nomor resi.`, 'error');
             }
         });
     }

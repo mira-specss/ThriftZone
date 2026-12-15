@@ -3977,3 +3977,299 @@ a.profile-stat-box:hover {
         grid-template-columns: 1fr;
     }
 }
+
+/* =============================================================
+   MULTI-PHOTO GALLERY & SHOPEE/TOKOPEDIA-STYLE SLIDER
+   (sell.php, item.php, qc_dashboard.php)
+   ============================================================= */
+
+/* ── Sell Page Multi-Photo Upload Grid (1–8 Photos) ── */
+.multi-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.multi-photo-tile,
+.multi-photo-add-tile {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    border: 1.5px solid var(--color-border);
+    background: #f8fafc;
+}
+
+.multi-photo-tile.is-cover {
+    border-color: var(--color-teal);
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, .18);
+}
+
+.multi-photo-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.multi-photo-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    background: rgba(15, 42, 67, .82);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.multi-photo-badge.badge-cover {
+    background: var(--color-teal);
+}
+
+.multi-photo-remove {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(15, 42, 67, .82);
+    color: #fff;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .15s;
+}
+
+.multi-photo-remove:hover {
+    background: var(--color-danger);
+}
+
+.multi-photo-controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    padding: 5px;
+    background: linear-gradient(to top, rgba(15, 42, 67, .75), transparent);
+}
+
+.mp-ctrl-btn {
+    width: 26px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .92);
+    color: var(--color-navy);
+    font-size: 11px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .15s, color .15s;
+}
+
+.mp-ctrl-btn:hover {
+    background: var(--color-teal);
+    color: #fff;
+}
+
+.mp-ctrl-btn.mp-cover:hover {
+    background: var(--color-amber);
+    color: #fff;
+}
+
+.multi-photo-add-tile {
+    border-style: dashed;
+    border-color: #94a3b8;
+    color: var(--color-navy);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    font-family: var(--font-main);
+    padding: 8px;
+    text-align: center;
+    transition: border-color .15s, background .15s, color .15s;
+}
+
+.multi-photo-add-tile i {
+    font-size: 24px;
+    color: var(--color-teal);
+}
+
+.multi-photo-add-tile strong {
+    font-size: 12px;
+}
+
+.multi-photo-add-tile small {
+    font-size: 10px;
+    color: var(--color-gray);
+}
+
+.multi-photo-add-tile:hover {
+    border-color: var(--color-teal);
+    background: #f0fdfa;
+}
+
+/* ── Product Detail & QC Slider Viewport + Thumbnail Strip ── */
+.gallery-stage {
+    position: relative;
+}
+
+.gallery-nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 6;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, .45);
+    background: rgba(15, 42, 67, .68);
+    color: #fff;
+    font-size: 18px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .2);
+    transition: background .15s, transform .15s;
+}
+
+.gallery-nav-btn:hover {
+    background: var(--color-teal);
+    transform: translateY(-50%) scale(1.06);
+}
+
+.gallery-prev { left: 10px; }
+.gallery-next { right: 10px; }
+
+.gallery-counter-pill {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 6;
+    background: rgba(15, 42, 67, .78);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    pointer-events: none;
+}
+
+.gallery-thumbs-strip {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+}
+
+.gallery-thumb-btn {
+    position: relative;
+    flex: 0 0 66px;
+    width: 66px;
+    height: 66px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    border: 2px solid var(--color-border);
+    background: #fff;
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color .15s, transform .15s;
+}
+
+.gallery-thumb-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.gallery-thumb-btn:hover {
+    border-color: var(--color-navy);
+}
+
+.gallery-thumb-btn.is-active {
+    border-color: var(--color-teal);
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, .22);
+}
+
+.thumb-pin-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--color-danger);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
+}
+
+.thumb-cover-tag {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(13, 148, 136, .88);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.4;
+}
+
+.pin-slide-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pin-slide-chip:hover {
+    background: #bae6fd;
+}
+
+.defect-pin-editor-row.is-active-slide-pin {
+    border-color: var(--color-teal);
+    background: #f0fdfa;
+}
+
+@media (max-width: 640px) {
+    .multi-photo-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .gallery-thumb-btn {
+        flex: 0 0 56px;
+        width: 56px;
+        height: 56px;
+    }
+}

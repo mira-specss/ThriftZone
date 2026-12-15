@@ -72,20 +72,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['tracking_number'] = 'Nomor resi / kode drop-off minimal 4 karakter.';
     }
 
-    // ── Photo upload (WAJIB, max 10 MB, JPG/PNG/WEBP/GIF/AVIF) ──
-    $photoPath = '';
-    if (!isset($_FILES['photo']) || $_FILES['photo']['error'] === UPLOAD_ERR_NO_FILE) {
-        $errors['photo'] = 'Foto barang wajib diunggah agar tim QC dapat langsung melakukan Defect Pinpointing.';
-    } else {
-        $uploadRes = handleProductPhotoUpload($_FILES['photo'], __DIR__ . '/uploads');
+    // ── Multi-photo upload (WAJIB min 1, maks 8 foto, max 10 MB/file) ──
+    $uploadedPhotos = [];
+    $photoPath      = '';
+    $rawPhotoInput  = $_FILES['photos'] ?? ($_FILES['photo'] ?? null);
+    if (empty($errors)) {
+        $uploadRes = handleMultipleProductPhotoUploads($rawPhotoInput, __DIR__ . '/uploads', TZ_MAX_ITEM_PHOTOS);
         if ($uploadRes['success']) {
-            $photoPath = $uploadRes['path'];
+            $uploadedPhotos = $uploadRes['paths'];
+            $photoPath      = $uploadedPhotos[0];
         } else {
             $errors['photo'] = $uploadRes['message'];
         }
+    } else {
+        // Still surface missing photo validation alongside other field errors
+        $selectedFiles = normalizeUploadedFilesArray($rawPhotoInput);
+        if (empty($selectedFiles)) {
+            $errors['photo'] = 'Minimal 1 foto barang wajib diunggah agar tim QC dapat melakukan inspeksi & Defect Pinpointing.';
+        } elseif (count($selectedFiles) > TZ_MAX_ITEM_PHOTOS) {
+            $errors['photo'] = 'Maksimal ' . TZ_MAX_ITEM_PHOTOS . ' foto per barang.';
+        }
     }
 
-    // ── Save PENDING_INBOUND item + consignment_inbounds ticket ──
+    // ── Save PENDING_INBOUND item + item_photos + consignment_inbounds ticket ──
     if (empty($errors)) {
         try {
             $db->beginTransaction();
@@ -114,6 +123,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             $newItemId = (int) $insItem->fetchColumn();
 
+            $insPhoto = $db->prepare(
+                'INSERT INTO item_photos (item_id, photo_path, sort_order) VALUES (?, ?, ?)'
+            );
+            foreach ($uploadedPhotos as $sortIdx => $relPath) {
+                $insPhoto->execute([$newItemId, $relPath, $sortIdx]);
+            }
+
             $insInbound = $db->prepare(
                 'INSERT INTO consignment_inbounds
                    (item_id, seller_id, courier_name, tracking_number, inbound_status, is_rethrift)
@@ -128,15 +144,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $db->commit();
 
+            $photoCnt = count($uploadedPhotos);
             $_SESSION['flash'] = [
                 'type'    => 'success',
-                'message' => "Tiket Consignment berhasil dibuat! Asset UID: {$assetUid}. Barang berstatus Menunggu Inbound hingga diterima & lolos QC Gudang ThriftZone.",
+                'message' => "Tiket Consignment berhasil dibuat ({$photoCnt} foto terunggah)! Asset UID: {$assetUid}. Barang berstatus Menunggu Inbound hingga diterima & lolos QC Gudang ThriftZone.",
             ];
             header('Location: /profile.php?tab=listings');
             exit;
         } catch (PDOException $e) {
             if ($db->inTransaction()) {
                 $db->rollBack();
+            }
+            foreach ($uploadedPhotos as $relPath) {
+                $fullPath = __DIR__ . '/' . ltrim($relPath, '/');
+                if (is_file($fullPath)) {
+                    @unlink($fullPath);
+                }
             }
             $errors['general'] = 'Gagal membuat tiket consignment. Silakan coba lagi.';
         }
@@ -348,23 +371,52 @@ include __DIR__ . '/includes/header.php';
                 </div>
             </div>
 
-            <!-- Photo -->
+            <!-- Multi-Photo Gallery Uploader (Min 1, Max 8) -->
             <div class="form-group">
-                <label class="form-label" for="photoInput">
-                    Foto Barang <span style="color:var(--color-danger)">*</span>
-                    <span style="font-size:12px;color:var(--color-gray);">(JPG, PNG, WEBP, GIF, AVIF · maks 10 MB — langsung digunakan untuk QC &amp; Katalog)</span>
-                </label>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <label class="form-label mb-0" for="photoInput">
+                        Foto Barang (Galeri Slide) <span style="color:var(--color-danger)">*</span>
+                    </label>
+                    <span id="photoSlotCounter" class="order-status status-packed" style="font-size:11px;padding:2px 10px;">
+                        0 / <?= TZ_MAX_ITEM_PHOTOS ?> foto
+                    </span>
+                </div>
+                <p class="text-muted" style="font-size:12px;margin-bottom:10px;">
+                    Unggah <strong>minimal 1 hingga <?= TZ_MAX_ITEM_PHOTOS ?> foto</strong> (depan, belakang, detail port/tag, minus). Foto pertama otomatis menjadi <strong>Foto Sampul</strong> &mdash; JPG/PNG/WEBP/GIF/AVIF, maks 10 MB/foto.
+                </p>
+
+                <!-- Actual submitted multi-file input (kept in sync via DataTransfer) -->
                 <input
-                    type="file" id="photoInput" name="photo"
+                    type="file"
+                    id="photoInput"
+                    name="photos[]"
+                    data-max-photos="<?= TZ_MAX_ITEM_PHOTOS ?>"
                     class="form-control <?= isset($errors['photo']) ? 'is-invalid' : '' ?>"
                     accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif"
-                    required
+                    multiple
+                    style="display:none;"
                 >
+                <!-- Picker input used to incrementally append photos -->
+                <input
+                    type="file"
+                    id="photoPickerInput"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif"
+                    multiple
+                    style="display:none;"
+                >
+
+                <div class="multi-photo-grid" id="multiPhotoGrid">
+                    <button type="button" class="multi-photo-add-tile" id="addMorePhotosBtn">
+                        <i class="bi bi-camera-fill"></i>
+                        <strong>Tambah Foto</strong>
+                        <small>Min. 1 · Maks. <?= TZ_MAX_ITEM_PHOTOS ?></small>
+                    </button>
+                </div>
+
                 <?php if (isset($errors['photo'])): ?>
-                    <div class="invalid-feedback" style="display:block;"><?= htmlspecialchars($errors['photo']) ?></div>
+                    <div class="invalid-feedback" style="display:block;margin-top:6px;"><?= htmlspecialchars($errors['photo']) ?></div>
                 <?php endif; ?>
                 <div id="photoOptimizeInfo" style="font-size:12px;color:var(--color-teal);margin-top:6px;display:none;"></div>
-                <img id="photoPreview" src="" alt="Preview foto" class="photo-preview">
             </div>
 
             <!-- Inbound Logistics Box -->

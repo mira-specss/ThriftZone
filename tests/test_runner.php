@@ -133,6 +133,19 @@ foreach (['DAMAGED_FUNCTION', 'COUNTERFEIT_SUSPECT', 'SEVERE_DEFECT', 'INCOMPLET
 assertEquals(65, getWardrobeOwnershipDays('2026-10-01 00:00:00', strtotime('2026-12-05 00:00:00')), "Hitung usia kepemilikan Digital Wardrobe = 65 hari (>= 60 hari pengingat Re-Thrift)");
 assertEquals(10, getWardrobeOwnershipDays('2026-11-25 00:00:00', strtotime('2026-12-05 00:00:00')), "Hitung usia kepemilikan Digital Wardrobe = 10 hari (< 60 hari)");
 
+// 10. Unit Test Galeri Multi-Foto (Min 1, Maks 8)
+assertEquals(8, TZ_MAX_ITEM_PHOTOS, "Batas maksimal foto per listing = 8 foto");
+$normMulti = normalizeUploadedFilesArray([
+    'name'     => ['a.jpg', '', 'b.png'],
+    'type'     => ['image/jpeg', '', 'image/png'],
+    'tmp_name' => ['/tmp/a', '', '/tmp/b'],
+    'error'    => [UPLOAD_ERR_OK, UPLOAD_ERR_NO_FILE, UPLOAD_ERR_OK],
+    'size'     => [12345, 0, 23456],
+]);
+assertEquals(2, count($normMulti), "normalizeUploadedFilesArray merapikan multi-file & melewati slot UPLOAD_ERR_NO_FILE");
+assertEquals('b.png', $normMulti[1]['name'] ?? null, "normalizeUploadedFilesArray mempertahankan nama file ke-2 dengan benar");
+assertEquals(0, count(normalizeUploadedFilesArray(null)), "normalizeUploadedFilesArray mengembalikan array kosong untuk null");
+
 echo "\n=== Menjalankan Integration Test Database PostgreSQL (V1 & V2) ===\n";
 
 // Menguji file config/db.php agar dipastikan tidak error saat dimuat
@@ -692,6 +705,55 @@ try {
     assertEquals(0.0, $kpisEmpty['qc_rejection_rate'], "KPI Admin (Tabel Kosong): QC Rejection Rate aman = 0.0");
     assertEquals(0.0, $kpisEmpty['rethrift_conversion_rate'], "KPI Admin (Tabel Kosong): Re-Thrift Conversion aman = 0.0");
     $db->exec('ROLLBACK TO SAVEPOINT empty_kpi_sp');
+
+    // Step 13: Galeri Multi-Foto (item_photos 1..8) + Defect Pin per slide + Cascade Delete + Sync Cover
+    $backfilledPhotos = (int) $db->query("SELECT COUNT(*) FROM item_photos")->fetchColumn();
+    assertTrue($backfilledPhotos >= 21, "Multi-Foto: Backfill migrasi mengisi item_photos untuk minimal 21 barang seed");
+
+    $mpUid = generateAssetUid($db);
+    $mpItemStmt = $db->prepare(
+        'INSERT INTO items (user_id, category_id, title, "condition", price, photo, is_sold, asset_uid, cycle_count, consignment_status)
+         VALUES (?, 1, ?, \'Like new\', 250000, \'assets/img/sample/fashion-01.jpg\', 0, ?, 1, \'IN_QC\')
+         RETURNING id'
+    );
+    $mpItemStmt->execute([$sellerId, 'Jaket Multi-Foto Slide Test', $mpUid]);
+    $mpItemId = (int) $mpItemStmt->fetchColumn();
+
+    $insPh = $db->prepare('INSERT INTO item_photos (item_id, photo_path, sort_order) VALUES (?, ?, ?) RETURNING id');
+    $insPh->execute([$mpItemId, 'assets/img/sample/fashion-01.jpg', 0]);
+    $ph1Id = (int) $insPh->fetchColumn();
+    $insPh->execute([$mpItemId, 'assets/img/sample/fashion-02.jpg', 1]);
+    $ph2Id = (int) $insPh->fetchColumn();
+    $insPh->execute([$mpItemId, 'assets/img/sample/fashion-03.jpg', 2]);
+    $ph3Id = (int) $insPh->fetchColumn();
+
+    $mpGallery = getItemPhotos($db, $mpItemId);
+    assertEquals(3, count($mpGallery), "Multi-Foto: getItemPhotos mengembalikan 3 slide foto terurut");
+    assertEquals($ph1Id, (int) $mpGallery[0]['id'], "Multi-Foto: Slide #1 adalah foto sort_order = 0");
+
+    // Defect pin tertaut ke Slide #1 dan Slide #2
+    $db->prepare(
+        "INSERT INTO item_defect_pins (item_id, item_photo_id, coord_x, coord_y, defect_type, severity, description)
+         VALUES (?, ?, 20.0, 30.0, 'Noda', 'Minor', 'Pin pada Slide 1'),
+                (?, ?, 65.5, 42.0, 'Jahitan Lepas', 'Moderate', 'Pin pada Slide 2')"
+    )->execute([$mpItemId, $ph1Id, $mpItemId, $ph2Id]);
+
+    $slide2PinCount = (int) $db->query("SELECT COUNT(*) FROM item_defect_pins WHERE item_id = {$mpItemId} AND item_photo_id = {$ph2Id}")->fetchColumn();
+    assertEquals(1, $slide2PinCount, "Multi-Foto: Defect Pin dapat ditautkan ke slide foto #2 (item_photo_id)");
+
+    // Ganti Foto Utama ke Slide #3 dan sinkronkan items.photo
+    $db->prepare("UPDATE item_photos SET sort_order = -1 WHERE id = ?")->execute([$ph3Id]);
+    $newCover = syncItemCoverPhoto($db, $mpItemId);
+    $itemCoverAfter = $db->query("SELECT photo FROM items WHERE id = {$mpItemId}")->fetchColumn();
+    assertEquals('assets/img/sample/fashion-03.jpg', $newCover, "Multi-Foto: syncItemCoverPhoto memperbarui cover ke foto baru");
+    assertEquals('assets/img/sample/fashion-03.jpg', $itemCoverAfter, "Multi-Foto: kolom items.photo otomatis tersinkron ke Slide #1");
+
+    // Hapus Slide #2 -> Defect Pin pada Slide #2 ikut terhapus otomatis (ON DELETE CASCADE), Pin Slide #1 tetap ada
+    $db->prepare("DELETE FROM item_photos WHERE id = ?")->execute([$ph2Id]);
+    $remainingPinsAfterDel = (int) $db->query("SELECT COUNT(*) FROM item_defect_pins WHERE item_id = {$mpItemId}")->fetchColumn();
+    $remainingPhotosAfterDel = count(getItemPhotos($db, $mpItemId));
+    assertEquals(2, $remainingPhotosAfterDel, "Multi-Foto: Sisa galeri menjadi 2 slide setelah Slide #2 dihapus");
+    assertEquals(1, $remainingPinsAfterDel, "Multi-Foto: Menghapus Slide #2 otomatis menghapus Defect Pin pada slide tsb (ON DELETE CASCADE)");
 
     $db->rollBack();
 

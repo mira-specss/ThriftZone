@@ -408,4 +408,35 @@ CREATE INDEX IF NOT EXISTS idx_orders_dispute_status
 ALTER TABLE consignment_inbounds
     ADD COLUMN IF NOT EXISTS rejection_reason_code VARCHAR(50) NULL;
 
+-- ============================================================================
+-- BAGIAN F: GALERI MULTI-FOTO PRODUK (MIN 1, MAKS 8) & DEFECT PIN PER SLIDE
+-- Idempoten 100%: aman dijalankan berulang kali di produksi.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS item_photos (
+    id SERIAL PRIMARY KEY,
+    item_id INT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    photo_path VARCHAR(255) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_item_photos_item
+    ON item_photos(item_id, sort_order, id);
+
+-- Backfill otomatis foto utama eksisting ke item_photos untuk barang yang belum memiliki entri galeri
+INSERT INTO item_photos (item_id, photo_path, sort_order)
+SELECT i.id, i.photo, 0
+FROM items i
+WHERE COALESCE(TRIM(i.photo), '') <> ''
+  AND NOT EXISTS (
+      SELECT 1 FROM item_photos ip WHERE ip.item_id = i.id
+  );
+
+-- Tautkan Defect Pin ke slide foto tertentu (NULL = kompatibel ke foto utama / slide pertama)
+ALTER TABLE item_defect_pins
+    ADD COLUMN IF NOT EXISTS item_photo_id INT NULL REFERENCES item_photos(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_defect_pins_photo
+    ON item_defect_pins(item_photo_id);
+
 COMMIT;

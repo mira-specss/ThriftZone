@@ -155,11 +155,15 @@ if ($inspectId > 0) {
 
 $rejectionReasons = getRejectionReasons();
 
-// Fetch existing defect pins for selected item
-$existingPins = [];
+// Fetch gallery photos & existing defect pins for selected item
+$selectedPhotos = [];
+$existingPins   = [];
 if ($selectedItem) {
+    ensureItemHasPrimaryPhotoRow($db, (int) $selectedItem['id']);
+    $selectedPhotos = getItemPhotos($db, (int) $selectedItem['id'], (string) $selectedItem['photo']);
+
     $pinStmt = $db->prepare(
-        'SELECT id, coord_x, coord_y, defect_type, severity, description
+        'SELECT id, item_photo_id, coord_x, coord_y, defect_type, severity, description
          FROM item_defect_pins
          WHERE item_id = ?
          ORDER BY id ASC'
@@ -428,40 +432,83 @@ include __DIR__ . '/includes/header.php';
                 <!-- 2-column: Defect Pinpointing Canvas + Grading Form -->
                 <div class="qc-form-grid">
 
-                    <!-- Left Column: Interactive Defect Pinpointing -->
+                    <!-- Left Column: Multi-Slide Interactive Defect Pinpointing -->
                     <div>
-                        <h3 class="qc-subhead">
-                            <i class="bi bi-crosshair" style="color:var(--color-danger)"></i>
-                            1. Defect Pinpointing (Klik Foto)
-                        </h3>
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                            <h3 class="qc-subhead" style="margin-bottom:0;">
+                                <i class="bi bi-crosshair" style="color:var(--color-danger)"></i>
+                                1. Defect Pinpointing (Klik Foto)
+                            </h3>
+                            <span id="qcSlideCounterBadge" class="order-status status-packed" style="font-size:11px;padding:2px 9px;">
+                                Foto 1 / <?= max(1, count($selectedPhotos)) ?>
+                            </span>
+                        </div>
                         <p class="text-muted" style="font-size:12px;margin-bottom:10px;">
-                            Klik titik mana saja pada foto produk untuk menandai posisi <?= htmlspecialchars($rubric['pin_hint']) ?>.
+                            Pilih slide foto di bawah, lalu klik titik mana saja pada foto untuk menandai posisi <?= htmlspecialchars($rubric['pin_hint']) ?>.
                         </p>
 
-                        <div class="defect-canvas-wrap" id="qcPhotoCanvas" title="Klik pada foto untuk menambah Defect Pin">
+                        <div class="defect-canvas-wrap gallery-stage" id="qcPhotoCanvas" title="Klik pada foto untuk menambah Defect Pin pada slide aktif">
                             <img
-                                src="/<?= htmlspecialchars($selectedItem['photo']) ?>"
+                                src="/<?= htmlspecialchars($selectedPhotos[0]['photo_path'] ?? $selectedItem['photo']) ?>"
                                 alt="<?= htmlspecialchars($selectedItem['title']) ?>"
                                 id="qcTargetImg"
                                 class="defect-canvas-img"
                                 onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';"
                             >
+                            <button type="button" class="gallery-nav-btn gallery-prev" id="qcPrevSlideBtn" aria-label="Slide sebelumnya" style="<?= count($selectedPhotos) <= 1 ? 'display:none;' : '' ?>">
+                                <i class="bi bi-chevron-left"></i>
+                            </button>
+                            <button type="button" class="gallery-nav-btn gallery-next" id="qcNextSlideBtn" aria-label="Slide berikutnya" style="<?= count($selectedPhotos) <= 1 ? 'display:none;' : '' ?>">
+                                <i class="bi bi-chevron-right"></i>
+                            </button>
                             <div id="qcPinsOverlay" class="defect-pins-overlay"></div>
                         </div>
+
+                        <!-- Multi-photo QC Thumbnail Strip -->
+                        <div class="gallery-thumbs-strip qc-thumbs-strip" id="qcThumbsStrip"></div>
 
                         <?php if (!$isSold): ?>
                         <details class="qc-studio-photo-box" style="margin-top:10px;padding:10px 14px;background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-md);" <?= $selectedItem['photo'] === 'assets/img/sample/placeholder.svg' ? 'open' : '' ?>>
                             <summary style="font-size:12px;font-weight:600;color:var(--color-gray);cursor:pointer;">
-                                <i class="bi bi-camera"></i>
-                                <?= $selectedItem['photo'] === 'assets/img/sample/placeholder.svg'
-                                    ? 'Barang lama belum memiliki foto — Unggah foto darurat (Opsional)'
-                                    : 'Ganti foto produk (Opsional — default memakai foto Seller)' ?>
+                                <i class="bi bi-images"></i>
+                                Kelola Galeri Foto Studio QC (<span id="qcPhotoTotalLabel"><?= count($selectedPhotos) ?></span>/<?= TZ_MAX_ITEM_PHOTOS ?> foto)
                             </summary>
-                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
-                                <input type="file" id="qcPhotoInput" class="form-control" style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;"
-                                       accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif">
-                                <button type="button" id="uploadQcPhotoBtn" class="btn btn-secondary btn-sm">
-                                    <i class="bi bi-cloud-upload"></i> Upload Foto
+
+                            <!-- Add New Photos (up to 8) -->
+                            <div style="margin-top:10px;">
+                                <div style="font-size:11px;font-weight:600;color:var(--color-navy);margin-bottom:5px;">
+                                    Tambah Foto Baru ke Galeri Slide (maks. <?= TZ_MAX_ITEM_PHOTOS ?> total):
+                                </div>
+                                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                    <input type="file" id="qcAddPhotoInput" class="form-control" style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;"
+                                           accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif" multiple>
+                                    <button type="button" id="addQcPhotoBtn" class="btn btn-primary btn-sm">
+                                        <i class="bi bi-plus-circle"></i> Tambah Foto
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Replace Active Slide Photo -->
+                            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--color-border);">
+                                <div style="font-size:11px;font-weight:600;color:var(--color-navy);margin-bottom:5px;">
+                                    Ganti Foto pada Slide Aktif:
+                                </div>
+                                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                    <input type="file" id="qcPhotoInput" class="form-control" style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;"
+                                           accept="image/jpeg,image/png,image/webp,image/gif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.avif">
+                                    <button type="button" id="uploadQcPhotoBtn" class="btn btn-secondary btn-sm">
+                                        <i class="bi bi-cloud-upload"></i> Ganti Slide
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Cover & Delete Controls for Active Slide -->
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--color-border);">
+                                <button type="button" id="setCoverPhotoBtn" class="btn btn-secondary btn-sm" style="font-size:11px;padding:5px 10px;">
+                                    <i class="bi bi-star-fill"></i> Jadikan Slide Ini Foto Utama
+                                </button>
+                                <button type="button" id="deleteActivePhotoBtn" class="btn btn-danger btn-sm" style="font-size:11px;padding:5px 10px;">
+                                    <i class="bi bi-trash"></i> Hapus Foto Slide Ini
                                 </button>
                             </div>
                         </details>
@@ -626,22 +673,52 @@ include __DIR__ . '/includes/header.php';
 <script>
 (function () {
     const itemId = <?= (int) $selectedItem['id'] ?>;
+    const maxPhotos = <?= TZ_MAX_ITEM_PHOTOS ?>;
     const defectTypes   = <?= json_encode($rubric['defect_types'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     const defaultDefect = <?= json_encode($rubric['default_defect'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 
-    // Pre-load existing pins from DB
+    // Pre-load gallery photos & existing pins from DB
+    let photos = <?= json_encode(array_map(fn($ph) => [
+        'id'         => $ph['id'] !== null ? (int) $ph['id'] : null,
+        'photo_path' => (string) $ph['photo_path'],
+        'sort_order' => (int) ($ph['sort_order'] ?? 0),
+    ], $selectedPhotos), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+
+    let activeSlide = 0;
+
     let pins = <?= json_encode(array_map(fn($p) => [
-        'coord_x'     => (float) $p['coord_x'],
-        'coord_y'     => (float) $p['coord_y'],
-        'defect_type' => $p['defect_type'],
-        'severity'    => $p['severity'],
-        'description' => $p['description'],
+        'item_photo_id' => $p['item_photo_id'] !== null ? (int) $p['item_photo_id'] : null,
+        'coord_x'       => (float) $p['coord_x'],
+        'coord_y'       => (float) $p['coord_y'],
+        'defect_type'   => $p['defect_type'],
+        'severity'      => $p['severity'],
+        'description'   => $p['description'],
     ], $existingPins), JSON_UNESCAPED_UNICODE) ?>;
 
-    const canvasWrap  = document.getElementById('qcPhotoCanvas');
-    const pinsOverlay = document.getElementById('qcPinsOverlay');
-    const pinsList    = document.getElementById('defectPinsList');
-    const pinCountEl  = document.getElementById('pinCountLabel');
+    const canvasWrap    = document.getElementById('qcPhotoCanvas');
+    const qcTargetImg   = document.getElementById('qcTargetImg');
+    const pinsOverlay   = document.getElementById('qcPinsOverlay');
+    const pinsList      = document.getElementById('defectPinsList');
+    const pinCountEl    = document.getElementById('pinCountLabel');
+    const thumbsStrip   = document.getElementById('qcThumbsStrip');
+    const slideBadge    = document.getElementById('qcSlideCounterBadge');
+    const prevSlideBtn  = document.getElementById('qcPrevSlideBtn');
+    const nextSlideBtn  = document.getElementById('qcNextSlideBtn');
+    const photoTotalEl  = document.getElementById('qcPhotoTotalLabel');
+    const setCoverBtn   = document.getElementById('setCoverPhotoBtn');
+    const delPhotoBtn   = document.getElementById('deleteActivePhotoBtn');
+
+    function getSlideIndexForPin(pin) {
+        if (pin.item_photo_id !== null && pin.item_photo_id !== undefined) {
+            const idx = photos.findIndex(ph => ph.id === pin.item_photo_id);
+            if (idx >= 0) return idx;
+        }
+        return 0;
+    }
+
+    function getActivePhoto() {
+        return photos[activeSlide] || photos[0] || null;
+    }
 
     // ── Live Grade Calculation ──────────────────────────────
     const sliders = [
@@ -687,29 +764,73 @@ include __DIR__ . '/includes/header.php';
             .replace(/"/g, '&quot;');
     }
 
+    function renderGalleryChrome() {
+        if (activeSlide >= photos.length) activeSlide = Math.max(0, photos.length - 1);
+        const curPhoto = getActivePhoto();
+        if (curPhoto && qcTargetImg) {
+            qcTargetImg.src = '/' + curPhoto.photo_path;
+        }
+        if (slideBadge) {
+            slideBadge.textContent = `Foto ${activeSlide + 1} / ${Math.max(1, photos.length)}`;
+        }
+        if (photoTotalEl) {
+            photoTotalEl.textContent = String(photos.length);
+        }
+        if (prevSlideBtn) prevSlideBtn.style.display = photos.length > 1 ? '' : 'none';
+        if (nextSlideBtn) nextSlideBtn.style.display = photos.length > 1 ? '' : 'none';
+        if (setCoverBtn) setCoverBtn.disabled = (activeSlide === 0 || photos.length <= 1);
+        if (delPhotoBtn) delPhotoBtn.disabled = (photos.length <= 1);
+
+        if (thumbsStrip) {
+            thumbsStrip.innerHTML = '';
+            photos.forEach((ph, sIdx) => {
+                const countOnSlide = pins.filter(p => getSlideIndexForPin(p) === sIdx).length;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'gallery-thumb-btn' + (sIdx === activeSlide ? ' is-active' : '');
+                btn.dataset.slideIdx = String(sIdx);
+                btn.innerHTML = `
+                    <img src="/${escapeHtml(ph.photo_path)}" alt="Slide #${sIdx + 1}" onerror="this.onerror=null; this.src='/assets/img/sample/placeholder.svg';">
+                    ${sIdx === 0 ? '<span class="thumb-cover-tag">Utama</span>' : ''}
+                    ${countOnSlide > 0 ? `<span class="thumb-pin-badge" title="${countOnSlide} titik cacat">${countOnSlide}</span>` : ''}
+                `;
+                btn.addEventListener('click', function () {
+                    activeSlide = sIdx;
+                    renderPins();
+                });
+                thumbsStrip.appendChild(btn);
+            });
+        }
+    }
+
     function renderPins() {
+        renderGalleryChrome();
         pinCountEl.textContent = pins.length;
         pinsOverlay.innerHTML = '';
         pinsList.innerHTML = '';
 
         if (pins.length === 0) {
-            pinsList.innerHTML = '<div class="text-muted" style="font-size:12px;padding:10px;background:var(--color-bg);border-radius:8px;">Belum ada titik cacat ditandai (barang mulus / klik foto untuk menambahkan).</div>';
+            pinsList.innerHTML = '<div class="text-muted" style="font-size:12px;padding:10px;background:var(--color-bg);border-radius:8px;">Belum ada titik cacat ditandai (barang mulus / klik slide foto untuk menambahkan).</div>';
             return;
         }
 
         pins.forEach((pin, idx) => {
-            // Marker on image
-            const dot = document.createElement('span');
-            dot.className = 'defect-pin-marker ' + (pin.severity === 'Moderate' ? 'pin-moderate' : 'pin-minor');
-            dot.style.left = pin.coord_x + '%';
-            dot.style.top  = pin.coord_y + '%';
-            dot.textContent = idx + 1;
-            dot.title = `#${idx + 1}: ${pin.defect_type} (${pin.severity})`;
-            pinsOverlay.appendChild(dot);
+            const pinSlideIdx = getSlideIndexForPin(pin);
 
-            // Editor card
+            // Render marker on image ONLY for the currently active slide
+            if (pinSlideIdx === activeSlide) {
+                const dot = document.createElement('span');
+                dot.className = 'defect-pin-marker ' + (pin.severity === 'Moderate' ? 'pin-moderate' : 'pin-minor');
+                dot.style.left = pin.coord_x + '%';
+                dot.style.top  = pin.coord_y + '%';
+                dot.textContent = idx + 1;
+                dot.title = `#${idx + 1} (Foto #${pinSlideIdx + 1}): ${pin.defect_type} (${pin.severity})`;
+                pinsOverlay.appendChild(dot);
+            }
+
+            // Editor card (shows all pins across all slides with quick jump-to-slide button)
             const card = document.createElement('div');
-            card.className = 'defect-pin-editor-row';
+            card.className = 'defect-pin-editor-row' + (pinSlideIdx === activeSlide ? ' is-active-slide-pin' : '');
 
             const knownTypes = defectTypes.includes(pin.defect_type) ? defectTypes : [pin.defect_type, ...defectTypes];
             const typeOptions = knownTypes.map(t =>
@@ -717,10 +838,13 @@ include __DIR__ . '/includes/header.php';
             ).join('');
 
             card.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                    <strong style="font-size:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:12px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                         <span class="pin-index-badge ${pin.severity === 'Moderate' ? 'pin-moderate' : 'pin-minor'}">${idx + 1}</span>
-                        Koordinat (${pin.coord_x.toFixed(1)}%, ${pin.coord_y.toFixed(1)}%)
+                        <button type="button" class="pin-slide-chip btn-jump-slide" data-slide-idx="${pinSlideIdx}" title="Buka Foto #${pinSlideIdx + 1}">
+                            Foto #${pinSlideIdx + 1}
+                        </button>
+                        <span>(${pin.coord_x.toFixed(1)}%, ${pin.coord_y.toFixed(1)}%)</span>
                     </strong>
                     <button type="button" class="btn-remove-pin" data-idx="${idx}" title="Hapus pin">&times;</button>
                 </div>
@@ -742,13 +866,28 @@ include __DIR__ . '/includes/header.php';
         });
     }
 
-    // Click on image to add a defect pin
+    prevSlideBtn?.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (photos.length <= 1) return;
+        activeSlide = (activeSlide - 1 + photos.length) % photos.length;
+        renderPins();
+    });
+    nextSlideBtn?.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (photos.length <= 1) return;
+        activeSlide = (activeSlide + 1) % photos.length;
+        renderPins();
+    });
+
+    // Click on image to add a defect pin bound to the active slide photo
     canvasWrap.addEventListener('click', function (e) {
-        if (e.target.closest('.defect-pin-marker')) return;
+        if (e.target.closest('.defect-pin-marker') || e.target.closest('.gallery-nav-btn')) return;
         const rect = canvasWrap.getBoundingClientRect();
         const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
         const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        const curPhoto = getActivePhoto();
         pins.push({
+            item_photo_id: curPhoto ? curPhoto.id : null,
             coord_x: Math.round(x * 100) / 100,
             coord_y: Math.round(y * 100) / 100,
             defect_type: defaultDefect,
@@ -758,7 +897,7 @@ include __DIR__ . '/includes/header.php';
         renderPins();
     });
 
-    // Pin list input & remove handlers
+    // Pin list input & remove / jump-to-slide handlers
     pinsList.addEventListener('input', function (e) {
         const idx = parseInt(e.target.dataset.idx, 10);
         if (isNaN(idx) || !pins[idx]) return;
@@ -779,6 +918,16 @@ include __DIR__ . '/includes/header.php';
     });
 
     pinsList.addEventListener('click', function (e) {
+        const jumpBtn = e.target.closest('.btn-jump-slide');
+        if (jumpBtn) {
+            const sIdx = parseInt(jumpBtn.dataset.slideIdx, 10);
+            if (!isNaN(sIdx) && sIdx >= 0 && sIdx < photos.length) {
+                activeSlide = sIdx;
+                renderPins();
+                canvasWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            return;
+        }
         const btn = e.target.closest('.btn-remove-pin');
         if (!btn) return;
         const idx = parseInt(btn.dataset.idx, 10);
@@ -793,10 +942,73 @@ include __DIR__ . '/includes/header.php';
 
     renderPins();
 
-    // ── Studio QC Photo Upload ──────────────────────────────
+    // ── Studio QC Multi-Photo Manager (Add / Replace / Set Cover / Delete) ──
+    function syncPhotosFromResponse(data) {
+        if (Array.isArray(data.photos)) {
+            photos = data.photos.map(ph => ({
+                id: ph.id !== null ? parseInt(ph.id, 10) : null,
+                photo_path: String(ph.photo_path),
+                sort_order: parseInt(ph.sort_order || '0', 10)
+            }));
+        }
+        if (data.cover || data.photo) {
+            const activeThumb = document.querySelector('.qc-queue-item.active .qc-queue-thumb');
+            if (activeThumb) activeThumb.src = '/' + (data.cover || data.photo) + '?t=' + Date.now();
+        }
+        renderPins();
+    }
+
+    const qcAddPhotoInput = document.getElementById('qcAddPhotoInput');
+    const addQcPhotoBtn   = document.getElementById('addQcPhotoBtn');
+    if (addQcPhotoBtn && qcAddPhotoInput) {
+        addQcPhotoBtn.addEventListener('click', async function () {
+            const files = [...(qcAddPhotoInput.files || [])];
+            if (files.length === 0) {
+                showToast('Pilih minimal 1 foto untuk ditambahkan.', 'error');
+                return;
+            }
+            if (photos.length + files.length > maxPhotos) {
+                showToast(`Maksimal ${maxPhotos} foto per barang (sisa slot: ${Math.max(0, maxPhotos - photos.length)}).`, 'error');
+                return;
+            }
+
+            addQcPhotoBtn.disabled = true;
+            const prevHtml = addQcPhotoBtn.innerHTML;
+            addQcPhotoBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Mengunggah…';
+
+            try {
+                const fd = new FormData();
+                fd.append('action', 'add_photo');
+                fd.append('item_id', String(itemId));
+                for (const rawFile of files) {
+                    const optRes = typeof window.optimizeImageFile === 'function'
+                        ? await window.optimizeImageFile(rawFile)
+                        : { file: rawFile };
+                    fd.append('photos[]', optRes.file);
+                }
+
+                const res = await fetch('/api/qc_submit.php', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (data.success) {
+                    syncPhotosFromResponse(data);
+                    activeSlide = Math.max(0, photos.length - 1);
+                    renderPins();
+                    qcAddPhotoInput.value = '';
+                    showToast(data.message);
+                } else {
+                    showToast(data.message || 'Gagal menambahkan foto.', 'error');
+                }
+            } catch {
+                showToast('Koneksi error saat menambah foto.', 'error');
+            } finally {
+                addQcPhotoBtn.disabled = false;
+                addQcPhotoBtn.innerHTML = prevHtml;
+            }
+        });
+    }
+
     const qcPhotoInput = document.getElementById('qcPhotoInput');
     const uploadQcPhotoBtn = document.getElementById('uploadQcPhotoBtn');
-    const qcTargetImg = document.getElementById('qcTargetImg');
     if (uploadQcPhotoBtn && qcPhotoInput) {
         uploadQcPhotoBtn.addEventListener('click', async function () {
             const rawFile = qcPhotoInput.files[0];
@@ -812,23 +1024,20 @@ include __DIR__ . '/includes/header.php';
                 const optRes = typeof window.optimizeImageFile === 'function'
                     ? await window.optimizeImageFile(rawFile)
                     : { file: rawFile };
+                const curPhoto = getActivePhoto();
 
                 const fd = new FormData();
                 fd.append('action', 'upload_photo');
                 fd.append('item_id', String(itemId));
+                if (curPhoto && curPhoto.id) {
+                    fd.append('photo_id', String(curPhoto.id));
+                }
                 fd.append('photo', optRes.file);
 
-                const res = await fetch('/api/qc_submit.php', {
-                    method: 'POST',
-                    body: fd
-                });
+                const res = await fetch('/api/qc_submit.php', { method: 'POST', body: fd });
                 const data = await res.json();
-                if (data.success && data.photo) {
-                    const newUrl = '/' + data.photo + '?t=' + Date.now();
-                    if (qcTargetImg) qcTargetImg.src = newUrl;
-                    const activeThumb = document.querySelector('.qc-queue-item.active .qc-queue-thumb');
-                    if (activeThumb) activeThumb.src = newUrl;
-                    document.getElementById('qcPlaceholderWarn')?.remove();
+                if (data.success) {
+                    syncPhotosFromResponse(data);
                     qcPhotoInput.value = '';
                     showToast(data.message);
                 } else {
@@ -839,6 +1048,62 @@ include __DIR__ . '/includes/header.php';
             } finally {
                 uploadQcPhotoBtn.disabled = false;
                 uploadQcPhotoBtn.innerHTML = prevHtml;
+            }
+        });
+    }
+
+    if (setCoverBtn) {
+        setCoverBtn.addEventListener('click', async function () {
+            const curPhoto = getActivePhoto();
+            if (!curPhoto || !curPhoto.id || activeSlide === 0) return;
+            setCoverBtn.disabled = true;
+            try {
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'set_cover_photo', item_id: itemId, photo_id: curPhoto.id })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    activeSlide = 0;
+                    syncPhotosFromResponse(data);
+                    showToast(data.message);
+                } else {
+                    showToast(data.message || 'Gagal mengubah foto utama.', 'error');
+                    renderPins();
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                renderPins();
+            }
+        });
+    }
+
+    if (delPhotoBtn) {
+        delPhotoBtn.addEventListener('click', async function () {
+            const curPhoto = getActivePhoto();
+            if (!curPhoto || !curPhoto.id || photos.length <= 1) return;
+            if (!confirm(`Hapus Foto #${activeSlide + 1} dari galeri? Titik Defect Pin pada foto ini juga akan terhapus.`)) return;
+            delPhotoBtn.disabled = true;
+            try {
+                const res = await fetch('/api/qc_submit.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'delete_photo', item_id: itemId, photo_id: curPhoto.id })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    pins = pins.filter(p => p.item_photo_id !== curPhoto.id);
+                    activeSlide = Math.max(0, activeSlide - 1);
+                    syncPhotosFromResponse(data);
+                    showToast(data.message);
+                } else {
+                    showToast(data.message || 'Gagal menghapus foto.', 'error');
+                    renderPins();
+                }
+            } catch {
+                showToast('Koneksi error.', 'error');
+                renderPins();
             }
         });
     }

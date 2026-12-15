@@ -29,6 +29,9 @@ if (!defined('TZ_COMMISSION_TIER3_MIN')) {
 if (!defined('TZ_DEFAULT_SHIPPING')) {
     define('TZ_DEFAULT_SHIPPING', 10000);
 }
+if (!defined('TZ_MAX_ITEM_PHOTOS')) {
+    define('TZ_MAX_ITEM_PHOTOS', 8);
+}
 
 /**
  * Pure helper: formats a lineage asset_uid candidate for a given parent UID and cycle.
@@ -1197,4 +1200,177 @@ function getStartupAdminKpis(PDO $db): array {
     }
 
     return $kpis;
+}
+
+/**
+ * Normalizes a PHP $_FILES entry (single file or multi-file `name="photos[]"`)
+ * into a clean sequential list of individual file arrays, omitting UPLOAD_ERR_NO_FILE.
+ */
+function normalizeUploadedFilesArray(?array $fileInput): array {
+    if (!is_array($fileInput) || !isset($fileInput['name'])) {
+        return [];
+    }
+
+    if (!is_array($fileInput['name'])) {
+        if ((int) ($fileInput['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            return [];
+        }
+        return [$fileInput];
+    }
+
+    $normalized = [];
+    $count      = count($fileInput['name']);
+    for ($i = 0; $i < $count; $i++) {
+        $err = (int) ($fileInput['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+        if ($err === UPLOAD_ERR_NO_FILE) {
+            continue;
+        }
+        $normalized[] = [
+            'name'     => (string) ($fileInput['name'][$i] ?? ''),
+            'type'     => (string) ($fileInput['type'][$i] ?? ''),
+            'tmp_name' => (string) ($fileInput['tmp_name'][$i] ?? ''),
+            'error'    => $err,
+            'size'     => (int) ($fileInput['size'][$i] ?? 0),
+        ];
+    }
+
+    return $normalized;
+}
+
+/**
+ * Validates and uploads 1..$maxPhotos product photos atomically.
+ * If any photo fails validation, already-moved files in the batch are cleaned up.
+ *
+ * @return array{success: bool, paths?: string[], message?: string}
+ */
+function handleMultipleProductPhotoUploads(?array $fileInput, string $uploadDir, int $maxPhotos = TZ_MAX_ITEM_PHOTOS, string $prefix = ''): array {
+    $files = normalizeUploadedFilesArray($fileInput);
+    if (empty($files)) {
+        return [
+            'success' => false,
+            'message' => 'Minimal 1 foto barang wajib diunggah agar tim QC dapat melakukan inspeksi & Defect Pinpointing.',
+        ];
+    }
+
+    if (count($files) > $maxPhotos) {
+        return [
+            'success' => false,
+            'message' => "Maksimal {$maxPhotos} foto per barang (Anda memilih " . count($files) . ' foto).',
+        ];
+    }
+
+    $uploadedPaths = [];
+    $destBaseDir   = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR;
+
+    foreach ($files as $idx => $singleFile) {
+        $res = handleProductPhotoUpload($singleFile, $uploadDir, $prefix);
+        if (!$res['success']) {
+            // Roll back any already-uploaded files from this batch
+            foreach ($uploadedPaths as $savedRel) {
+                $full = $destBaseDir . basename($savedRel);
+                if (is_file($full)) {
+                    @unlink($full);
+                }
+            }
+            return [
+                'success' => false,
+                'message' => 'Foto #' . ($idx + 1) . ': ' . ($res['message'] ?? 'Gagal mengunggah foto.'),
+            ];
+        }
+        $uploadedPaths[] = $res['path'];
+    }
+
+    return [
+        'success' => true,
+        'paths'   => $uploadedPaths,
+    ];
+}
+
+/**
+ * Returns the ordered gallery photos for an item (Slide 1 = cover photo).
+ * Always falls back cleanly to items.photo if no item_photos rows exist yet.
+ */
+function getItemPhotos(PDO $db, int $itemId, ?string $fallbackPhoto = null): array {
+    try {
+        $stmt = $db->prepare(
+            'SELECT id, item_id, photo_path, sort_order
+             FROM item_photos
+             WHERE item_id = ?
+             ORDER BY sort_order ASC, id ASC'
+        );
+        $stmt->execute([$itemId]);
+        $rows = $stmt->fetchAll();
+        if (!empty($rows)) {
+            return $rows;
+        }
+    } catch (PDOException $e) {
+        // Fall back cleanly if table not migrated yet
+    }
+
+    $fallback = trim((string) ($fallbackPhoto ?? ''));
+    if ($fallback !== '') {
+        return [[
+            'id'         => null,
+            'item_id'    => $itemId,
+            'photo_path' => $fallback,
+            'sort_order' => 0,
+        ]];
+    }
+
+    return [];
+}
+
+/**
+ * Ensures item_photos contains at least the primary cover photo from items.photo
+ * and returns the primary photo's item_photos.id.
+ */
+function ensureItemHasPrimaryPhotoRow(PDO $db, int $itemId): ?int {
+    $existing = $db->prepare(
+        'SELECT id FROM item_photos WHERE item_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1'
+    );
+    $existing->execute([$itemId]);
+    $firstId = $existing->fetchColumn();
+    if ($firstId !== false && $firstId !== null) {
+        return (int) $firstId;
+    }
+
+    $itemStmt = $db->prepare('SELECT photo FROM items WHERE id = ? LIMIT 1');
+    $itemStmt->execute([$itemId]);
+    $photoPath = trim((string) ($itemStmt->fetchColumn() ?: ''));
+    if ($photoPath === '') {
+        return null;
+    }
+
+    $ins = $db->prepare(
+        'INSERT INTO item_photos (item_id, photo_path, sort_order) VALUES (?, ?, 0) RETURNING id'
+    );
+    $ins->execute([$itemId, $photoPath]);
+    return (int) $ins->fetchColumn();
+}
+
+/**
+ * Re-normalizes sort_order (0..N-1) and keeps items.photo synced to Slide 1.
+ */
+function syncItemCoverPhoto(PDO $db, int $itemId): ?string {
+    $stmt = $db->prepare(
+        'SELECT id, photo_path
+         FROM item_photos
+         WHERE item_id = ?
+         ORDER BY sort_order ASC, id ASC'
+    );
+    $stmt->execute([$itemId]);
+    $rows = $stmt->fetchAll();
+    if (empty($rows)) {
+        return null;
+    }
+
+    $updSort = $db->prepare('UPDATE item_photos SET sort_order = ? WHERE id = ?');
+    foreach ($rows as $idx => $r) {
+        $updSort->execute([$idx, (int) $r['id']]);
+    }
+
+    $coverPath = (string) $rows[0]['photo_path'];
+    $db->prepare('UPDATE items SET photo = ? WHERE id = ?')->execute([$coverPath, $itemId]);
+
+    return $coverPath;
 }

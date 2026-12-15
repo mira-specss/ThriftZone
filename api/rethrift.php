@@ -144,6 +144,17 @@ try {
     ]);
     $newItemId = (int) $insItem->fetchColumn();
 
+    // 5B. Clone all gallery photos from source item into item_photos for the new cycle
+    $sourcePhotos = getItemPhotos($db, (int) $sourceItem['id'], (string) $sourceItem['photo']);
+    if (!empty($sourcePhotos)) {
+        $insPhoto = $db->prepare(
+            'INSERT INTO item_photos (item_id, photo_path, sort_order) VALUES (?, ?, ?)'
+        );
+        foreach (array_slice($sourcePhotos, 0, TZ_MAX_ITEM_PHOTOS) as $idx => $sp) {
+            $insPhoto->execute([$newItemId, (string) $sp['photo_path'], $idx]);
+        }
+    }
+
     // 6. Create instant Re-Thrift consignment inbound ticket
     $insInbound = $db->prepare(
         "INSERT INTO consignment_inbounds

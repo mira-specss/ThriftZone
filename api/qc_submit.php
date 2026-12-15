@@ -37,8 +37,9 @@ try {
     exit;
 }
 
-// Handle multipart/form-data Studio QC photo upload
-if (($_POST['action'] ?? '') === 'upload_photo') {
+// Handle multipart/form-data Studio QC photo upload (replace active slide or add new slides up to 8)
+$postMultipartAction = (string) ($_POST['action'] ?? '');
+if (in_array($postMultipartAction, ['upload_photo', 'add_photo'], true)) {
     $itemId = (int) ($_POST['item_id'] ?? 0);
     if ($itemId <= 0) {
         http_response_code(400);
@@ -47,38 +48,108 @@ if (($_POST['action'] ?? '') === 'upload_photo') {
     }
 
     try {
-        $stmt = $db->prepare('SELECT id, consignment_status, is_sold FROM items WHERE id = ?');
+        $db->beginTransaction();
+
+        $stmt = $db->prepare('SELECT id, photo, consignment_status, is_sold FROM items WHERE id = ? FOR UPDATE');
         $stmt->execute([$itemId]);
         $item = $stmt->fetch();
 
         if (!$item) {
+            $db->rollBack();
             http_response_code(404);
             echo json_encode(['success' => false, 'message' => 'Barang tidak ditemukan.']);
             exit;
         }
         if ($item['consignment_status'] === 'SOLD' || (int) $item['is_sold'] === 1) {
+            $db->rollBack();
             http_response_code(409);
             echo json_encode(['success' => false, 'message' => 'Barang sudah terjual sehingga foto tidak dapat diubah.']);
             exit;
         }
 
-        $uploadRes = handleProductPhotoUpload($_FILES['photo'] ?? [], __DIR__ . '/../uploads');
+        ensureItemHasPrimaryPhotoRow($db, $itemId);
+
+        if ($postMultipartAction === 'add_photo') {
+            $existingPhotos = getItemPhotos($db, $itemId, (string) $item['photo']);
+            $remainingSlots = TZ_MAX_ITEM_PHOTOS - count($existingPhotos);
+            if ($remainingSlots <= 0) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => 'Galeri barang sudah mencapai batas maksimal ' . TZ_MAX_ITEM_PHOTOS . ' foto.']);
+                exit;
+            }
+
+            $fileBatch = $_FILES['photos'] ?? ($_FILES['photo'] ?? null);
+            $uploadRes = handleMultipleProductPhotoUploads($fileBatch, __DIR__ . '/../uploads', $remainingSlots, 'qc');
+            if (!$uploadRes['success']) {
+                $db->rollBack();
+                http_response_code(422);
+                echo json_encode(['success' => false, 'message' => $uploadRes['message']]);
+                exit;
+            }
+
+            $nextOrder = count($existingPhotos);
+            $insPhoto  = $db->prepare('INSERT INTO item_photos (item_id, photo_path, sort_order) VALUES (?, ?, ?)');
+            foreach ($uploadRes['paths'] as $relPath) {
+                $insPhoto->execute([$itemId, $relPath, $nextOrder++]);
+            }
+
+            $coverPath   = syncItemCoverPhoto($db, $itemId);
+            $freshPhotos = getItemPhotos($db, $itemId, $coverPath);
+            $db->commit();
+
+            $addedCount = count($uploadRes['paths']);
+            echo json_encode([
+                'success' => true,
+                'message' => "{$addedCount} foto Studio QC berhasil ditambahkan ke galeri (" . count($freshPhotos) . '/' . TZ_MAX_ITEM_PHOTOS . ' foto).',
+                'photo'   => $coverPath,
+                'photos'  => $freshPhotos,
+            ]);
+            exit;
+        }
+
+        // Replace active slide photo (or cover photo if photo_id not specified)
+        $targetPhotoId = (int) ($_POST['photo_id'] ?? 0);
+        $uploadRes = handleProductPhotoUpload($_FILES['photo'] ?? [], __DIR__ . '/../uploads', 'qc');
         if (!$uploadRes['success']) {
+            $db->rollBack();
             http_response_code(422);
             echo json_encode(['success' => false, 'message' => $uploadRes['message']]);
             exit;
         }
 
-        $db->prepare('UPDATE items SET photo = ? WHERE id = ?')
-           ->execute([$uploadRes['path'], $itemId]);
+        if ($targetPhotoId > 0) {
+            $upd = $db->prepare('UPDATE item_photos SET photo_path = ? WHERE id = ? AND item_id = ? RETURNING id');
+            $upd->execute([$uploadRes['path'], $targetPhotoId, $itemId]);
+            if (!$upd->fetchColumn()) {
+                $primaryId = ensureItemHasPrimaryPhotoRow($db, $itemId);
+                if ($primaryId) {
+                    $db->prepare('UPDATE item_photos SET photo_path = ? WHERE id = ?')->execute([$uploadRes['path'], $primaryId]);
+                }
+            }
+        } else {
+            $primaryId = ensureItemHasPrimaryPhotoRow($db, $itemId);
+            if ($primaryId) {
+                $db->prepare('UPDATE item_photos SET photo_path = ? WHERE id = ?')->execute([$uploadRes['path'], $primaryId]);
+            }
+        }
+
+        $coverPath   = syncItemCoverPhoto($db, $itemId) ?? $uploadRes['path'];
+        $freshPhotos = getItemPhotos($db, $itemId, $coverPath);
+        $db->commit();
 
         echo json_encode([
             'success' => true,
-            'message' => 'Foto Studio QC berhasil diunggah! Anda sekarang bisa menandai Defect Pins pada foto ini.',
+            'message' => 'Foto Studio QC berhasil diperbarui! Anda sekarang bisa menandai Defect Pins pada foto ini.',
             'photo'   => $uploadRes['path'],
+            'cover'   => $coverPath,
+            'photos'  => $freshPhotos,
         ]);
         exit;
     } catch (PDOException $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
         http_response_code(500);
         echo json_encode(['success' => false, 'message' => 'Gagal menyimpan foto ke database.']);
         exit;
@@ -218,17 +289,32 @@ try {
             exit;
         }
 
+        // Ensure gallery rows exist so pins can bind reliably to item_photo_id
+        $primaryPhotoId = ensureItemHasPrimaryPhotoRow($db, $itemId);
+        $validPhotoIds  = [];
+        $phStmt = $db->prepare('SELECT id FROM item_photos WHERE item_id = ?');
+        $phStmt->execute([$itemId]);
+        foreach ($phStmt->fetchAll() as $phRow) {
+            $validPhotoIds[(int) $phRow['id']] = true;
+        }
+
         // Validate defect pins
         $cleanPins = [];
         foreach ($rawPins as $idx => $pin) {
             if (!is_array($pin)) {
                 continue;
             }
-            $cx   = filter_var($pin['coord_x'] ?? null, FILTER_VALIDATE_FLOAT);
-            $cy   = filter_var($pin['coord_y'] ?? null, FILTER_VALIDATE_FLOAT);
-            $type = mb_substr(trim((string) ($pin['defect_type'] ?? '')), 0, 50);
-            $sev  = trim((string) ($pin['severity'] ?? 'Minor'));
-            $desc = mb_substr(trim((string) ($pin['description'] ?? '')), 0, 255);
+            $cx      = filter_var($pin['coord_x'] ?? null, FILTER_VALIDATE_FLOAT);
+            $cy      = filter_var($pin['coord_y'] ?? null, FILTER_VALIDATE_FLOAT);
+            $type    = mb_substr(trim((string) ($pin['defect_type'] ?? '')), 0, 50);
+            $sev     = trim((string) ($pin['severity'] ?? 'Minor'));
+            $desc    = mb_substr(trim((string) ($pin['description'] ?? '')), 0, 255);
+            $photoId = isset($pin['item_photo_id']) && is_numeric($pin['item_photo_id'])
+                ? (int) $pin['item_photo_id']
+                : 0;
+            if ($photoId <= 0 || !isset($validPhotoIds[$photoId])) {
+                $photoId = $primaryPhotoId ?: null;
+            }
 
             if ($cx === false || $cx < 0 || $cx > 100 || $cy === false || $cy < 0 || $cy > 100) {
                 $db->rollBack();
@@ -247,11 +333,12 @@ try {
             }
 
             $cleanPins[] = [
-                'coord_x'     => round($cx, 2),
-                'coord_y'     => round($cy, 2),
-                'defect_type' => $type,
-                'severity'    => $sev,
-                'description' => $desc,
+                'item_photo_id' => $photoId,
+                'coord_x'       => round($cx, 2),
+                'coord_y'       => round($cy, 2),
+                'defect_type'   => $type,
+                'severity'      => $sev,
+                'description'   => $desc,
             ];
         }
 
@@ -292,16 +379,17 @@ try {
         ]);
         $gradeRow = $gradeStmt->fetch();
 
-        // Replace Defect Pins
+        // Replace Defect Pins (with per-slide item_photo_id binding)
         $db->prepare('DELETE FROM item_defect_pins WHERE item_id = ?')->execute([$itemId]);
         if (!empty($cleanPins)) {
             $pinStmt = $db->prepare(
-                'INSERT INTO item_defect_pins (item_id, coord_x, coord_y, defect_type, severity, description)
-                 VALUES (?, ?, ?, ?, ?, ?)'
+                'INSERT INTO item_defect_pins (item_id, item_photo_id, coord_x, coord_y, defect_type, severity, description)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
             foreach ($cleanPins as $p) {
                 $pinStmt->execute([
                     $itemId,
+                    $p['item_photo_id'],
                     $p['coord_x'],
                     $p['coord_y'],
                     $p['defect_type'],
@@ -394,6 +482,98 @@ try {
             'message'               => 'Barang ditolak QC (' . $validReasons[$reasonCode] . ') dan status inbound ditandai untuk dikembalikan ke Seller.',
             'consignment_status'    => 'REJECTED',
             'rejection_reason_code' => $reasonCode,
+        ]);
+        exit;
+    }
+
+    // ── ACTION 4: SET COVER PHOTO (SLIDE #1) ────────────────
+    if ($action === 'set_cover_photo') {
+        $photoId = (int) ($body['photo_id'] ?? 0);
+        if ($photoId <= 0) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Foto tidak valid.']);
+            exit;
+        }
+
+        $chk = $db->prepare('SELECT id FROM item_photos WHERE id = ? AND item_id = ? LIMIT 1');
+        $chk->execute([$photoId, $itemId]);
+        if (!$chk->fetchColumn()) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Foto tidak ditemukan pada galeri barang ini.']);
+            exit;
+        }
+
+        $db->prepare('UPDATE item_photos SET sort_order = -1 WHERE id = ?')->execute([$photoId]);
+        $coverPath   = syncItemCoverPhoto($db, $itemId);
+        $freshPhotos = getItemPhotos($db, $itemId, $coverPath);
+        $db->commit();
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Foto utama (Slide #1 / Sampul Katalog) berhasil diperbarui.',
+            'cover'   => $coverPath,
+            'photos'  => $freshPhotos,
+        ]);
+        exit;
+    }
+
+    // ── ACTION 5: DELETE PHOTO FROM GALLERY (MIN 1 REQUIRED) ─
+    if ($action === 'delete_photo') {
+        $photoId = (int) ($body['photo_id'] ?? 0);
+        if ($photoId <= 0) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Foto tidak valid.']);
+            exit;
+        }
+
+        ensureItemHasPrimaryPhotoRow($db, $itemId);
+        $countStmt = $db->prepare('SELECT COUNT(*) FROM item_photos WHERE item_id = ?');
+        $countStmt->execute([$itemId]);
+        if ((int) $countStmt->fetchColumn() <= 1) {
+            $db->rollBack();
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Tidak dapat menghapus foto terakhir. Setiap barang wajib memiliki minimal 1 foto.']);
+            exit;
+        }
+
+        $delStmt = $db->prepare('DELETE FROM item_photos WHERE id = ? AND item_id = ? RETURNING photo_path');
+        $delStmt->execute([$photoId, $itemId]);
+        $deletedPath = $delStmt->fetchColumn();
+        if (!$deletedPath) {
+            $db->rollBack();
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Foto tidak ditemukan pada galeri barang ini.']);
+            exit;
+        }
+
+        $coverPath   = syncItemCoverPhoto($db, $itemId);
+        $freshPhotos = getItemPhotos($db, $itemId, $coverPath);
+
+        // Safely remove physical file only if no other item/photo row still references it (Re-Thrift shares paths)
+        $refCountStmt = $db->prepare(
+            'SELECT (SELECT COUNT(*) FROM item_photos WHERE photo_path = ?)
+                  + (SELECT COUNT(*) FROM items WHERE photo = ?)'
+        );
+        $refCountStmt->execute([(string) $deletedPath, (string) $deletedPath]);
+        $stillUsed = (int) $refCountStmt->fetchColumn();
+
+        $db->commit();
+
+        if ($stillUsed === 0 && str_starts_with((string) $deletedPath, 'uploads/')) {
+            $full = __DIR__ . '/../' . ltrim((string) $deletedPath, '/');
+            if (is_file($full)) {
+                @unlink($full);
+            }
+        }
+
+        echo json_encode([
+            'success' => true,
+            'message' => 'Foto dihapus dari galeri (sisa ' . count($freshPhotos) . ' foto).',
+            'cover'   => $coverPath,
+            'photos'  => $freshPhotos,
         ]);
         exit;
     }

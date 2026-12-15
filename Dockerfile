@@ -9,11 +9,12 @@ RUN apt-get update && apt-get install -y libpq-dev \
 # Aktifkan mod_rewrite Apache
 RUN a2enmod rewrite
 
-# Konfigurasi batas upload PHP agar mendukung foto produk resolusi tinggi (hingga 12 MB)
+# Konfigurasi batas upload PHP agar mendukung multi-foto produk (hingga 8 foto, maks 12 MB/file)
 RUN { \
         echo "file_uploads = On"; \
         echo "upload_max_filesize = 12M"; \
-        echo "post_max_size = 16M"; \
+        echo "max_file_uploads = 20"; \
+        echo "post_max_size = 32M"; \
         echo "memory_limit = 256M"; \
     } > /usr/local/etc/php/conf.d/uploads.ini
 
